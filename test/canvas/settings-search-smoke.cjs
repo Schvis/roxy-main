@@ -36,9 +36,21 @@ async function click(selector) {
   await evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`)
   await wait()
 }
-async function key(keyCode) {
-  win.webContents.sendInputEvent({ type: 'keyDown', keyCode })
-  win.webContents.sendInputEvent({ type: 'keyUp', keyCode })
+async function key(key, modifiers = 0) {
+  const windowsVirtualKeyCode = { ArrowDown: 40, ArrowUp: 38, Enter: 13, Escape: 27, f: 70 }[key]
+  const params = { key, code: key === 'f' ? 'KeyF' : key, windowsVirtualKeyCode, modifiers }
+  await win.webContents.debugger.sendCommand('Input.dispatchKeyEvent', {
+    type: 'rawKeyDown',
+    ...params
+  })
+  if (key === 'Enter') {
+    await win.webContents.debugger.sendCommand('Input.dispatchKeyEvent', {
+      type: 'char',
+      ...params,
+      text: '\r'
+    })
+  }
+  await win.webContents.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', ...params })
   await wait()
 }
 async function screenshot(name) {
@@ -79,9 +91,12 @@ app.whenReady().then(async () => {
     })
     await win.loadURL(`${url}?appearance`)
     await until(`!!document.querySelector('#settings-search')`)
+    win.webContents.debugger.attach('1.3')
+    await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', {
+      enabled: true
+    })
     await evaluate(`document.querySelector('#settings-search').blur()`)
-    win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'f', modifiers: ['control'] })
-    win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'f', modifiers: ['control'] })
+    await key('f', 2)
     await until(`document.activeElement.id === 'settings-search'`)
     assert(
       await evaluate(
@@ -102,7 +117,7 @@ app.whenReady().then(async () => {
       'rgba(0, 0, 0, 0)'
     )
     await evaluate(`document.querySelector('#settings-search').focus()`)
-    await key('Down')
+    await key('ArrowDown')
     assert.equal(await evaluate(`return document.activeElement.id`), 'settings-search')
     assert.equal(
       await evaluate(
@@ -110,7 +125,7 @@ app.whenReady().then(async () => {
       ),
       'settings-search-result-0'
     )
-    await key('Return')
+    await key('Enter')
     await until(`!!document.querySelector('#settings-branch-prefix.settings-search-target')`)
     assert.equal(await evaluate(`return document.activeElement.id`), 'settings-branch-prefix')
     await screenshot('desktop-dark')
@@ -179,14 +194,14 @@ app.whenReady().then(async () => {
     await input('#settings-search', 'notifications')
     await until(`document.querySelectorAll('#settings-search-results button').length >= 2`)
     await evaluate(`document.querySelector('#settings-search').focus()`)
-    await key('Down')
+    await key('ArrowDown')
     assert.equal(
       await evaluate(
         `return document.querySelector('#settings-search').getAttribute('aria-activedescendant')`
       ),
       'settings-search-result-1'
     )
-    await key('Up')
+    await key('ArrowUp')
     assert.equal(
       await evaluate(
         `return document.querySelector('#settings-search').getAttribute('aria-activedescendant')`
@@ -360,7 +375,14 @@ app.whenReady().then(async () => {
   } finally {
     win?.destroy()
     await server?.close()
-    fs.rmSync(temp, { recursive: true, force: true })
+    try {
+      fs.rmSync(temp, { recursive: true, force: true })
+    } catch (error) {
+      if (process.platform !== 'win32' || !['EPERM', 'EBUSY'].includes(error.code)) {
+        console.error(error)
+        failed = true
+      }
+    }
     app.exit(failed ? 1 : 0)
   }
 })

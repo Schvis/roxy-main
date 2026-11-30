@@ -11,18 +11,23 @@ const localStorage = {
   setItem: (key, value) => storage.set(key, value)
 }
 const key = 'roxy.quota.order.v1'
-const quotasModule = { exports: {} }
-new Function(
-  'module',
-  'exports',
-  buildSync({
-    entryPoints: ['src/shared/quota.ts'],
-    bundle: true,
-    platform: 'node',
-    format: 'cjs',
-    write: false
-  }).outputFiles[0].text
-)(quotasModule, quotasModule.exports)
+function loadShared(path) {
+  const module = { exports: {} }
+  new Function(
+    'module',
+    'exports',
+    buildSync({
+      entryPoints: [path],
+      bundle: true,
+      platform: 'node',
+      format: 'cjs',
+      write: false
+    }).outputFiles[0].text
+  )(module, module.exports)
+  return module.exports
+}
+const quotas = loadShared('src/shared/quota.ts')
+const sessionConfig = loadShared('src/shared/session-config.ts')
 const provider = { id: 'a', seedId: 'claude-subscription', name: 'Claude', enabled: true }
 const sibling = { ...provider, id: 'b' }
 const bucket = (id, label, remaining, family) => ({
@@ -86,7 +91,8 @@ function load(path, extra = '', overrides = {}) {
   const dependencies = {
     react: hooks,
     'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
-    '@shared/quota': quotasModule.exports,
+    '@shared/quota': quotas,
+    '@shared/session-config': sessionConfig,
     '@shared/background': { backgroundOpacity: () => 0.3 },
     '../lib/background': {
       useBackground: () => ({ rendered: null, settings: { sidebarStyle: 'default' } })
