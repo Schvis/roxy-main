@@ -49,6 +49,7 @@ import {
   copilotBucketsForModel,
   copilotOverageUsd,
   copilotTokenCost,
+  meteredModel,
   parseCopilotUser,
   parseAntigravityModels,
   parseAntigravitySummary,
@@ -208,7 +209,8 @@ import {
   effectiveContextMax,
   parseReasoningEffort,
   resolveSessionConfig,
-  seedSessionConfig
+  seedSessionConfig,
+  wireReasoningEffort
 } from '../src/shared/session-config'
 import {
   workstreamStripView,
@@ -7085,6 +7087,22 @@ async function main(): Promise<void> {
         limitsFor('gpt-oss-120b-medium') === '3p-5h,3p-weekly'
     )
     check('quota: summary with no model has no applicable limit', limitsFor(undefined) === '')
+    check(
+      'quota: an Antigravity -xhigh id is metered at the level the request sends',
+      meteredModel('antigravity', 'gemini-4-neon-xhigh', 'high') === 'gemini-4-neon-high' &&
+        meteredModel('antigravity', 'roxy-abc/gemini-4-neon-xhigh', 'low') ===
+          'roxy-abc/gemini-4-neon-low' &&
+        meteredModel('antigravity', 'gemini-4-neon-xhigh', undefined) === 'gemini-4-neon-xhigh' &&
+        meteredModel('antigravity', 'gemini-3-flash', 'high') === 'gemini-3-flash' &&
+        meteredModel('codex', 'gpt-5-xhigh', 'high') === 'gpt-5-xhigh'
+    )
+    check(
+      'quota: subscription requests cap xhigh/max at high on the wire',
+      wireReasoningEffort('google-antigravity', 'xhigh') === 'high' &&
+        wireReasoningEffort('google-antigravity', 'max') === 'high' &&
+        wireReasoningEffort('google-antigravity', 'none') === undefined &&
+        wireReasoningEffort('github-copilot', 'xhigh') === 'xhigh'
+    )
     const ultra = parseAntigravitySummary({ groups: summaryBody.groups.slice(0, 2) })
     check(
       'quota: without a separate Argon group, Argon draws from the Gemini group',

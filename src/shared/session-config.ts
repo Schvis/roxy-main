@@ -98,6 +98,34 @@ export function clampReasoningEffort(
   return weaker.length ? weaker[weaker.length - 1] : allowed[0]
 }
 
+/**
+ * Providers that accept the full Low->Max ladder.
+ *
+ * GitHub Copilot does because it is exactly what VS Code sends for Claude.
+ * Roxy's own gateway does because it publishes a PER-MODEL ladder in its
+ * catalog (`ModelInfo.reasoningEfforts`) that callers clamp against first -
+ * capping it again to `high` would silently discard a level the model
+ * genuinely supports and the user explicitly picked.
+ *
+ * Everything else is a strict OpenAI-compatible endpoint that only knows
+ * low/medium/high, where an extra level is a 400 rather than a nuance.
+ */
+const FULL_EFFORT_LADDER_PROVIDERS: ReadonlySet<string> = new Set(['github-copilot', 'roxy'])
+
+/**
+ * The `reasoning_effort` an OpenAI-style request actually carries for a
+ * provider seed, or undefined when the field is omitted.
+ */
+export function wireReasoningEffort(
+  seedId: string,
+  effort: ReasoningEffort | undefined
+): ReasoningEffort | undefined {
+  if (!effort) return undefined
+  if (FULL_EFFORT_LADDER_PROVIDERS.has(seedId)) return effort
+  if (effort === 'none') return undefined
+  return effort === 'xhigh' || effort === 'max' ? 'high' : effort
+}
+
 /** Narrow an untrusted string (DB column, IPC payload) to a ReasoningEffort. */
 export function parseReasoningEffort(v: unknown): ReasoningEffort | null {
   return REASONING_EFFORTS.includes(v as ReasoningEffort) ? (v as ReasoningEffort) : null

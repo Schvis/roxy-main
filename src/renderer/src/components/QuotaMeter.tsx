@@ -27,7 +27,8 @@ import {
   Loader2,
   RotateCw
 } from 'lucide-react'
-import type { ConnectedProvider } from '@shared/types'
+import type { ConnectedProvider, ReasoningEffort } from '@shared/types'
+import { wireReasoningEffort } from '@shared/session-config'
 import type { ModelCost } from '@shared/api'
 import { upstreamFor } from '@shared/cliproxy'
 import {
@@ -35,6 +36,7 @@ import {
   bucketsForModel,
   copilotBucketsForModel,
   copilotOverageUsd,
+  meteredModel,
   planSource,
   type ConnectionQuota,
   type PremiumUsage,
@@ -471,10 +473,13 @@ function PremiumPanel({
 
 export function QuotaMeter({
   provider,
-  model
+  model,
+  effort
 }: {
   provider: ConnectedProvider | undefined
   model: string | null | undefined
+  /** The session's thinking effort; some upstreams serve a different model per level. */
+  effort?: ReasoningEffort
 }): JSX.Element | null {
   const { t } = useTranslation()
   const providers = useRoxyStore((s) => s.providers)
@@ -578,8 +583,15 @@ export function QuotaMeter({
     q.upstream === 'copilot'
       ? copilotBucketsForModel(q, multiplierOf(connectionId, m))
       : bucketsForModel(q, m)
+  // What the request is actually metered as: Antigravity serves `-xhigh` ids at the sent level.
+  const metered = (q: ConnectionQuota | null | undefined, seedId: string): string | undefined =>
+    q
+      ? meteredModel(q.upstream, model ?? undefined, wireReasoningEffort(seedId, effort))
+      : (model ?? undefined)
   // The first limit in the user's order; with no saved order that is the tightest.
-  const activeLimits = activeQuota ? scoped(activeQuota, activeId, model ?? undefined) : []
+  const activeLimits = activeQuota
+    ? scoped(activeQuota, activeId, metered(activeQuota, provider.seedId))
+    : []
   const selected = applyOrder(
     activeLimits,
     activeQuota ? (order[activeQuota.upstream] ?? []) : []
@@ -593,7 +605,7 @@ export function QuotaMeter({
   const fresh = quotas[viewed.id] ?? null
   const isActive = viewed.id === activeId
   // Another provider's catalog won't have this model; scope only within a family.
-  const scopeModel = viewed.seedId === provider.seedId ? (model ?? undefined) : undefined
+  const scopeModel = viewed.seedId === provider.seedId ? metered(fresh, viewed.seedId) : undefined
   const natural = fresh ? scoped(fresh, viewed.id, scopeModel) : []
   const applicable = applyOrder(natural, fresh ? (order[fresh.upstream] ?? []) : [])
   const others = fresh

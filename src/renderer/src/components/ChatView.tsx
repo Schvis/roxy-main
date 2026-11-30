@@ -2,7 +2,6 @@ import {
   WORKSPACE_OPEN_FILE,
   WORKSPACE_OPEN_TOOL,
   type WorkspaceTab,
-  requestWorkspaceFile,
   resolveWorkspaceFile,
   type WorkspaceFileRequest
 } from '../lib/workspace-navigation'
@@ -44,7 +43,6 @@ import { BotSettingsPane } from './BotSettingsPane'
 import { BotAvatar } from './BotAvatar'
 import { CopilotReconnect } from './CopilotReconnect'
 import { SessionInfo } from './SessionInfo'
-import { AgentFileChangesPopup } from './AgentFileChangesPopup'
 import { AgentStepsPopup } from './AgentStepsPopup'
 import { AgentQuestionPopup } from './AgentQuestionPopup'
 import { WorkstreamStrip } from './WorkstreamStrip'
@@ -603,7 +601,11 @@ export function ChatView({
             {/* Plan-billed (subscriptions, Copilot): remaining allowance. Per-token: recent spend. */}
             {activeChat && provider && selectedProvider ? (
               planSource(provider.seedId, upstreamFor) ? (
-                <QuotaMeter provider={provider} model={sessionConfig?.model} />
+                <QuotaMeter
+                  provider={provider}
+                  model={sessionConfig?.model}
+                  effort={sessionConfig?.reasoningEffort}
+                />
               ) : (
                 <UsageMeter provider={provider} />
               )
@@ -641,25 +643,6 @@ export function ChatView({
             {...(fileSelection ? { inert: '' } : {})}
             className="flex min-h-0 min-w-0 flex-1 flex-col"
           >
-            <AgentFileChangesPopup
-              key={`file-changes-${activeChatId}`}
-              messages={messages}
-              streaming={streaming}
-              wallpaper={wallpaper}
-              onOpenFile={(change) => {
-                if (activeChatId)
-                  requestWorkspaceFile({
-                    sessionId: activeChatId,
-                    path: change.path,
-                    // Always open the diff: the badge lists what changed, so a
-                    // click should show the change, not just the file. Use the
-                    // agent's own before/after so it matches the badge's counts
-                    // even when HEAD differs or the folder isn't a Git repo.
-                    comparison: true,
-                    diff: { before: change.initialBefore, after: change.latestAfter }
-                  })
-              }}
-            />
             {infoOpen && <SessionInfo chat={activeChat} />}
 
             {messagesError ? (

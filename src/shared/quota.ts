@@ -11,6 +11,7 @@
  * Isomorphic: types + pure helpers only, no Node or Electron.
  */
 import type { CliProxyUpstream } from './cliproxy'
+import type { ReasoningEffort } from './types'
 
 /** One quota window or per-model allowance. */
 export interface QuotaBucket {
@@ -635,6 +636,28 @@ export function quotaErrorMessage(status: number, body: string): string {
 
 // ---- Model scoping -----------------------------------------------------------
 
+/** A thinking-level suffix on a model id (`gemini-4-neon-xhigh`). */
+const EFFORT_SUFFIX = /-(?:minimal|low|medium|high|xhigh)$/
+
+/**
+ * The model a request is actually served and metered as.
+ *
+ * Antigravity lists one entry per thinking family (`gemini-4-neon-xhigh`), and
+ * the sidecar swaps the id's level suffix for the request's `reasoning_effort`,
+ * so that entry with effort `high` runs as `gemini-4-neon-high`. `wireEffort` is
+ * what the request carries (see `wireReasoningEffort`); with none the id is
+ * sent unchanged.
+ */
+export function meteredModel(
+  upstream: QuotaSource,
+  model: string | undefined,
+  wireEffort: ReasoningEffort | undefined
+): string | undefined {
+  if (!model || upstream !== 'antigravity' || !wireEffort) return model
+  if (wireEffort !== 'low' && wireEffort !== 'medium' && wireEffort !== 'high') return model
+  return EFFORT_SUFFIX.test(model) ? model.replace(EFFORT_SUFFIX, `-${wireEffort}`) : model
+}
+
 function bareModel(model: string): string {
   // Strip a routing prefix (`roxy-<hash>/`) and any provider namespace.
   const slash = model.lastIndexOf('/')
@@ -653,7 +676,7 @@ export function bucketAppliesTo(bucket: QuotaBucket, model: string | undefined):
     // Gemini tiered allowances cover every thinking level of the same model.
     if (!metered.startsWith('gemini-') || !metered.endsWith('-tiered')) return false
     const base = metered.slice(0, -'-tiered'.length)
-    return bare.replace(/-(?:minimal|low|medium|high)$/, '').replace(/-tiered$/, '') === base
+    return bare.replace(EFFORT_SUFFIX, '').replace(/-tiered$/, '') === base
   })
   if (listed) return true
   if (bucket.family) return bare.includes(bucket.family)
