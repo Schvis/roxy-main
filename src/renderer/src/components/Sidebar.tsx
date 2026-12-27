@@ -7,6 +7,17 @@ import {
   type MouseEvent as ReactMouseEvent
 } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { HostingSync, ProjectPicker } from './HostedProjects'
+import {
+  useHosting,
+  showHosted,
+  createHosted,
+  refreshHost,
+  hostingError,
+  type Server,
+  type HostedRow
+} from '../lib/hosting'
+import type { HostAction } from '@shared/hosting'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { useMotion } from '../lib/motion'
@@ -14,6 +25,7 @@ import {
   FolderOpen,
   FolderPlus,
   Search,
+  Ellipsis,
   GitBranch,
   GitFork,
   Hammer,
@@ -28,10 +40,12 @@ import {
 } from 'lucide-react'
 import { MorphIcon } from 'morphicons/react'
 import type { Chat } from '@shared/types'
+import { uniqueSlug } from '@shared/slugs'
 import { sidebarGitDot, type SidebarGitDotState } from '@shared/forge'
 import { statusKeyForSession } from '@shared/workstream'
 import { repoCountBadge } from '@shared/repos'
 import { useRoxyStore } from '../lib/store'
+import { api } from '../lib/api'
 import { cn } from '../lib/cn'
 import { ContextMenuRow, ContextMenuSurface, CONTEXT_MENU_PAD, CONTEXT_ROW_H } from './ContextMenu'
 import { BotsSection } from './BotsSection'
@@ -68,14 +82,36 @@ const storedCollapsedProjects = (): Set<string> => {
   }
 }
 
+type Row = Pick<Chat, 'id' | 'title' | 'branch' | 'kind' | 'repos'> & {
+  remote?: { host: Server; row: HostedRow }
+}
 interface Project {
   path: string
   name: string
-  sessions: Chat[]
+  sessions: Row[]
+  host?: Server
+}
+
+const ORDER_KEY = 'roxy.sidebar.mixed-order.v1'
+function storedOrder(): Record<string, string[]> {
+  try {
+    const order = JSON.parse(localStorage.getItem(ORDER_KEY) ?? '{}')
+    return Object.fromEntries(
+      Object.entries(order).filter(
+        ([, v]) => Array.isArray(v) && v.every((id) => typeof id === 'string')
+      )
+    ) as Record<string, string[]>
+  } catch {
+    return {}
+  }
+}
+function rankBy(order: string[] = []): (a: string, b: string) => number {
+  const ranks = new Map(order.map((key, i) => [key, i]))
+  return (a, b) => (ranks.get(a) ?? -1) - (ranks.get(b) ?? -1)
 }
 
 /** Keep per-repo details on the whole row, not on tiny individual dots. */
-function sessionRowTitle(chat: Chat, statuses: string[], t: TFunction): string {
+function sessionRowTitle(chat: Row, statuses: string[], t: TFunction): string {
   const bits = [chat.title]
   if (chat.branch) bits.push(chat.branch)
   // Multi-repo: name the repos. "uncommitted changes" is not actionable when a
@@ -207,7 +243,20 @@ export function Sidebar({
       </div>
     ) : null
   const chats = useRoxyStore((s) => s.chats)
-  const activeChatId = useRoxyStore((s) => s.activeChatId)
+  const localId = useRoxyStore((s) => s.activeChatId)
+  const servers = useHosting((s) => s.servers)
+  const hasHosts = servers.length > 0
+  const failed = useHosting((s) => s.failed)
+  const [hostError, setHostError] = useState('')
+  const [order, setOrder] = useState(storedOrder)
+  const [projectMenu, setProjectMenu] = useState<{ path: string; x: number; y: number } | null>(
+    null
+  )
+  const hosted = useHosting((s) => s.active)
+  const activeChatId = hosted ? `hosted:${hosted.host.id}:${hosted.session}` : localId
+  useEffect(() => {
+    showHosted(null)
+  }, [localId])
   const selectChat = useRoxyStore((s) => s.selectChat)
   const gitStatus = useRoxyStore((s) => s.gitStatus)
   const forgeStatus = useRoxyStore((s) => s.forgeStatus)
@@ -232,8 +281,31 @@ export function Sidebar({
   const [collapsed, setCollapsed] = useState<Set<string>>(storedCollapsedProjects)
   const [expandedSubs, setExpandedSubs] = useState<Set<string>>(new Set())
   // The open right-click menu: which session, and where the cursor was.
-  const [contextMenu, setContextMenu] = useState<{ chat: Chat; x: number; y: number } | null>(null)
+  const [contextMenu, setContextMenu] = useState<{ chat: Row; x: number; y: number } | null>(null)
   const remotePhase = useRoxyStore((s) => s.remote.phase)
+  const tunnel = useRoxyStore((s) => s.mcpTunnel)
+  // The sidebar stays mounted behind Settings. Keep sharing visible after leaving the panel.
+  useEffect(() => {
+    let current = true
+    const unsubscribe = api.mcpTunnel.onState((mcpTunnel) => {
+      current = false
+      useRoxyStore.setState({ mcpTunnel })
+    })
+    api.mcpTunnel
+      .status()
+      .then((mcpTunnel) => {
+        if (current) useRoxyStore.setState({ mcpTunnel })
+      })
+      .catch(() => {
+        if (current) useRoxyStore.setState({ mcpTunnel: { phase: 'error' } })
+      })
+    return () => {
+      current = false
+      unsubscribe()
+    }
+  }, [])
+  const tunnelLive = tunnel && 'url' in tunnel
+  const tunnelColor = tunnel?.phase === 'online' ? 'bg-success' : 'bg-warning'
   // Green only when truly live; amber while spinning up or reconnecting.
   const remoteDot: 'green' | 'amber' | null =
     remotePhase === 'live'
@@ -268,7 +340,7 @@ export function Sidebar({
   // Reorder `sessions` so `sourceId` lands just before/after `targetId`, returning
   // the new id order (or null when nothing actually moved / it's a cross-project drag).
   const reorderWithin = (
-    sessions: Chat[],
+    sessions: Row[],
     sourceId: string,
     targetId: string,
     place: 'before' | 'after'
@@ -292,10 +364,128 @@ export function Sidebar({
     setDropAfter(false)
     if (!source || source === targetId) return
     const order = reorderWithin(project.sessions, source, targetId, place)
-    if (order) void reorderSessions(project.path === '(no folder)' ? null : project.path, order)
+    if (!order) return
+    if (project.host) saveOrder(project.path, order)
+    else void reorderSessions(project.path === '(no folder)' ? null : project.path, order)
   }
 
-  const beginRename = (chat: Chat): void => {
+  function saveOrder(key: string, items: string[]): void {
+    const next = { ...order, [key]: items }
+    setOrder(next)
+    try {
+      localStorage.setItem(ORDER_KEY, JSON.stringify(next))
+    } catch {
+      /* Session-only when storage is unavailable. */
+    }
+  }
+
+  async function manage(host: Server, action: HostAction): Promise<void> {
+    setHostError('')
+    try {
+      if (action.op === 'create') {
+        await createHosted(host, action.project)
+        return
+      }
+      const reply = await api.hosting.call(host.id, action)
+      if (action.op === 'fork' && reply.session) showHosted({ host, session: reply.session })
+      if (action.op === 'deleteSessions' || action.op === 'deleteProject') {
+        useHosting.setState((state) => {
+          const drafts = { ...state.drafts }
+          for (const id of action.ids) delete drafts[`hosted:${host.id}:${id}`]
+          const active =
+            state.active?.host.id === host.id && action.ids.includes(state.active.session)
+              ? null
+              : state.active
+          return { active, drafts }
+        })
+      }
+    } catch (e) {
+      setHostError(t(hostingError(e)))
+    }
+    void refreshHost(host)
+  }
+  function newSessionFor(project: Project): void {
+    if (!project.host) {
+      void newSessionInProject(project.path)
+      return
+    }
+    if (collapsed.has(project.path)) toggleProject(project.path)
+    void manage(project.host, { op: 'create', project: project.name })
+  }
+  function removeHosted(
+    host: Server,
+    project: string,
+    row?: HostedRow,
+    deleteFolder = false
+  ): void {
+    if (!host.online || !host.projects) return
+    if (row?.createFailed) {
+      useHosting.setState((state) => {
+        const drafts = { ...state.drafts }
+        delete drafts[`hosted:${host.id}:${row.id}`]
+        return {
+          drafts,
+          active:
+            state.active?.host.id === host.id && state.active.session === row.id
+              ? null
+              : state.active,
+          servers: state.servers.map((s) =>
+            s.id === host.id ? { ...s, sessions: s.sessions?.filter((c) => c.id !== row.id) } : s
+          )
+        }
+      })
+      return
+    }
+    const members =
+      host.sessions?.filter((c) => c.project === project && (!row || row.id === c.id)) ?? []
+    if (members.some((c) => c.createFailed)) {
+      setHostError(t('hosting.retryCreate'))
+      return
+    }
+    if (members.some((c) => c.busy || c.creating)) {
+      setHostError(t('hosting.locked'))
+      return
+    }
+    const ids = members.map((c) => c.id)
+    const details = { server: host.name, project, total: ids.length }
+    if (deleteFolder) {
+      const generation = host.generations?.[project]
+      if (generation && window.confirm(t('hosting.confirmProject', details)))
+        void manage(host, { op: 'deleteProject', project, generation, ids, confirm: true })
+    } else if (
+      ids.length &&
+      window.confirm(
+        row
+          ? t('hosting.confirmDelete', { ...details, title: row.title })
+          : t('hosting.confirmClear', details)
+      )
+    ) {
+      void manage(host, { op: 'deleteSessions', project, ids })
+    }
+  }
+  function deleteRow(chat: Row): void {
+    if (chat.remote) removeHosted(chat.remote.host, chat.remote.row.project, chat.remote.row)
+    else void deleteChat(chat.id)
+  }
+  function stopRow(chat: Row): void {
+    if (chat.remote) void manage(chat.remote.host, { op: 'stop', session: chat.remote.row.id })
+    else stop(chat.id)
+  }
+  function openProjectMenu(e: ReactMouseEvent, project: Project): void {
+    if (!project.host?.projects || !project.host.online) return
+    e.preventDefault()
+    setContextMenu(null)
+    setProjectMenu({ path: project.path, x: e.clientX, y: e.clientY })
+  }
+  const beginRename = (chat: Row): void => {
+    if (
+      chat.remote &&
+      (!chat.remote.host.online ||
+        !chat.remote.host.projects ||
+        chat.remote.row.creating ||
+        chat.remote.row.createFailed)
+    )
+      return
     cancelRef.current = false
     setDraftTitle(chat.title)
     setEditingId(chat.id)
@@ -304,7 +494,16 @@ export function Sidebar({
   // Right-click anywhere on a session row. Renaming is excluded: the row is an
   // <input> then, and stealing its native text menu (cut/paste/spelling) to
   // offer "Rename" would be strictly worse.
-  const openContextMenu = (e: ReactMouseEvent, chat: Chat): void => {
+  const openContextMenu = (e: ReactMouseEvent, chat: Row): void => {
+    if (
+      chat.remote &&
+      (!chat.remote.host.online ||
+        !chat.remote.host.projects ||
+        chat.remote.row.creating ||
+        chat.remote.row.createFailed)
+    )
+      return
+    setProjectMenu(null)
     if (editingId === chat.id) return
     e.preventDefault()
     // Native menus close a stale one and open the new one in a single gesture;
@@ -316,18 +515,39 @@ export function Sidebar({
   // still running (a subagent) - exactly when the row swaps its trash for a
   // stop control. The menu has to agree: an action the row withholds but the
   // right-click still offers is not a guarantee, it is a second way in.
-  const isBusy = (chat: Chat): boolean =>
-    chat.kind === 'sub' ? !!runningSubagents[chat.id] : !!sendingChats[chat.id]
+  const isBusy = (chat: Row): boolean =>
+    chat.remote
+      ? chat.remote.row.busy
+      : chat.kind === 'sub'
+        ? !!runningSubagents[chat.id]
+        : !!sendingChats[chat.id]
 
   // The rows a right-click offers, in escalating order of consequence.
-  const contextMenuItems = (chat: Chat): MenuItem[] => {
+  const contextMenuItems = (chat: Row): MenuItem[] => {
     const busy = isBusy(chat)
     return [
-      {
-        label: t('sidebar.menu.fork'),
-        icon: GitFork,
-        onSelect: () => void forkChat(chat.id)
-      },
+      ...(chat.remote && !chat.remote.host.generations
+        ? []
+        : [
+            {
+              label: t('sidebar.menu.fork'),
+              icon: GitFork,
+              onSelect: () => {
+                if (!chat.remote) {
+                  void forkChat(chat.id)
+                  return
+                }
+                const { host, row } = chat.remote
+                void manage(host, {
+                  op: 'fork',
+                  session: row.id,
+                  title: uniqueSlug(
+                    host.sessions?.filter((s) => s.project === row.project).map((s) => s.title)
+                  )
+                })
+              }
+            }
+          ]),
       { label: t('sidebar.menu.rename'), icon: SquarePen, onSelect: () => beginRename(chat) },
       {
         // The label carries the reason. A greyed row with no explanation reads
@@ -341,7 +561,7 @@ export function Sidebar({
         icon: Trash2,
         danger: true,
         disabled: busy,
-        onSelect: () => void deleteChat(chat.id)
+        onSelect: () => deleteRow(chat)
       }
     ]
   }
@@ -356,6 +576,12 @@ export function Sidebar({
     }
     const next = draftTitle.trim()
     const current = chats.find((c) => c.id === id)
+    if (!current) {
+      const remote = projects.flatMap((p) => p.sessions).find((c) => c.id === id)?.remote
+      if (remote && next && next !== remote.row.title)
+        void manage(remote.host, { op: 'rename', session: remote.row.id, title: next })
+      return
+    }
     if (next && current && next !== current.title) void renameChat(id, next)
   }
 
@@ -391,19 +617,44 @@ export function Sidebar({
     // not yet in projectOrder, or the '(no folder)' catch-all) fall to the bottom.
     // Array.sort is stable, so those keep their newest-first insertion order.
     const rank = new Map(projectOrder.map((p, i) => [p, i]))
-    return groups.sort(
+    groups.sort(
       (a, b) =>
         (rank.get(a.path) ?? Number.MAX_SAFE_INTEGER) -
         (rank.get(b.path) ?? Number.MAX_SAFE_INTEGER)
     )
-  }, [chats, bots, projectOrder])
+    for (const host of servers) {
+      for (const name of host.projects ?? new Set(host.sessions?.map((s) => s.project))) {
+        const path = `hosted:${host.id}:${name}`
+        const sort = rankBy(order[path])
+        const sessions = (host.sessions ?? [])
+          .filter((c) => c.project === name)
+          .map(
+            (row): Row => ({
+              id: `hosted:${host.id}:${row.id}`,
+              title: row.title,
+              kind: 'main',
+              branch: row.branch ?? null,
+              repos: null,
+              remote: { host, row }
+            })
+          )
+        groups.push({ path, name, host, sessions: sessions.sort((a, b) => sort(a.id, b.id)) })
+      }
+    }
+    if (!servers.length) return groups
+    const sort = rankBy(order.projects)
+    return groups.sort((a, b) =>
+      a.path === '(no folder)' ? 1 : b.path === '(no folder)' ? -1 : sort(a.path, b.path)
+    )
+  }, [chats, bots, projectOrder, servers, order])
+  const menuProject = projects.find((p) => p.path === projectMenu?.path)
 
   useEffect(() => {
     const live = new Set(projects.map((p) => p.path))
     try {
       localStorage.setItem(
         COLLAPSED_PROJECTS_KEY,
-        JSON.stringify([...collapsed].filter((p) => live.has(p)))
+        JSON.stringify([...collapsed].filter((p) => live.has(p) || p.startsWith('hosted:')))
       )
     } catch {
       // Sidebar expansion is a preference, not a requirement.
@@ -427,7 +678,10 @@ export function Sidebar({
     paths.splice(from, 1)
     paths.splice(paths.indexOf(targetPath) + (place === 'after' ? 1 : 0), 0, source)
     if (paths.every((p, i) => p === current[i])) return
-    void reorderProjects(paths)
+    if (hasHosts) saveOrder('projects', paths)
+    const localPaths = paths.filter((path) => !path.startsWith('hosted:'))
+    if (localPaths.join('\0') !== current.filter((path) => !path.startsWith('hosted:')).join('\0'))
+      void reorderProjects(localPaths)
   }
 
   // Shared project checkouts cannot attribute a PR to any one conversation.
@@ -555,7 +809,7 @@ export function Sidebar({
             <PanelLeftOpen className="h-4 w-4" />
           </button>
           <button
-            onClick={newSession}
+            onClick={hasHosts ? () => setRailed(false) : newSession}
             title={t('sidebar.newProject')}
             aria-label={t('sidebar.newProject')}
             className="press-scale flex h-8 w-8 items-center justify-center sq sq-lg rounded-lg text-text-muted hover:bg-white/5 hover:text-text"
@@ -566,13 +820,19 @@ export function Sidebar({
 
         {tools(true)}
         <BotsSection rail />
+        <HostingSync />
         <div className="mb-3 mt-auto flex flex-col items-center gap-1">
           <button
-            onClick={() => navigate('/settings')}
-            title={t('sidebar.settings')}
+            onClick={() => navigate(tunnelLive ? '/settings/mcp-tunnel' : '/settings')}
+            title={t(tunnelLive ? 'mcpTunnel.heading' : 'sidebar.settings')}
             className="relative press-scale flex h-8 w-8 items-center justify-center sq sq-lg rounded-lg text-text-muted hover:bg-white/5 hover:text-text"
           >
             <Settings className="h-4 w-4" />
+            {tunnelLive && (
+              <span
+                className={cn('absolute bottom-1 right-1 h-1.5 w-1.5 rounded-full', tunnelColor)}
+              />
+            )}
             {remoteDot && (
               <span
                 className={cn(
@@ -606,13 +866,17 @@ export function Sidebar({
       </div>
 
       <div className="px-3 pt-1">
-        <button
-          onClick={newSession}
-          title={t('sidebar.newProjectTitle')}
-          className="press-scale flex h-9 w-full items-center justify-center gap-2 sq sq-lg rounded-lg bg-white text-sm font-medium text-black hover:bg-white/90"
-        >
-          <FolderPlus aria-hidden="true" className="h-4 w-4" /> {t('sidebar.newProject')}
-        </button>
+        {hasHosts ? (
+          <ProjectPicker local={newSession} />
+        ) : (
+          <button
+            onClick={newSession}
+            title={t('sidebar.newProjectTitle')}
+            className="press-scale flex h-9 w-full items-center justify-center gap-2 sq sq-lg rounded-lg bg-white text-sm font-medium text-black hover:bg-white/90"
+          >
+            <FolderPlus aria-hidden="true" className="h-4 w-4" /> {t('sidebar.newProject')}
+          </button>
+        )}
         <BotsSection />
       </div>
 
@@ -622,6 +886,19 @@ export function Sidebar({
           <div className="mb-2 flex items-center px-1">
             <span className="text-xs font-medium text-text-muted">{t('sidebar.projects')}</span>
           </div>
+          <HostingSync />
+          {(failed || hostError) && (
+            <button className="text-left text-xs text-danger" onClick={() => setHostError('')}>
+              {hostError || t('hosting.error')}
+            </button>
+          )}
+          {servers
+            .filter((h) => h.online === false || (h.online && !h.projects))
+            .map((h) => (
+              <span key={h.id} className="text-xs text-text-subtle">
+                {h.name}: {t(h.online ? 'hosting.updateNode' : 'hosting.offline')}
+              </span>
+            ))}
           {projects.length === 0 ? (
             <p className="px-1 text-xs text-text-subtle">{t('sidebar.empty')}</p>
           ) : (
@@ -663,6 +940,7 @@ export function Sidebar({
                         projectDrag && 'cursor-grabbing'
                       )}
                       draggable={canDragProject}
+                      onContextMenu={(e) => openProjectMenu(e, project)}
                       onDragStart={(e) => {
                         if (!canDragProject) return
                         setProjectDrag(project.path)
@@ -689,12 +967,35 @@ export function Sidebar({
                           open={!isCollapsed}
                           className="h-3.5 w-3.5 shrink-0 opacity-70 transition-opacity group-hover/project:opacity-100"
                         />
-                        <span className="truncate" title={project.path}>
+                        <span
+                          className="truncate"
+                          title={project.host ? project.name : project.path}
+                        >
                           {project.name}
                         </span>
+                        {project.host && (
+                          <span
+                            className="max-w-[40%] truncate rounded bg-white/5 px-1.5 py-0.5 text-[10px] leading-3 text-text-subtle"
+                            title={project.host.address}
+                          >
+                            {project.host.name}
+                          </span>
+                        )}
                       </button>
+                      {project.host?.projects && (
+                        <button
+                          type="button"
+                          title={t('hosting.manage', { name: project.name })}
+                          onClick={(e) => openProjectMenu(e, project)}
+                          disabled={!project.host.online}
+                          className="press-scale flex h-5 w-5 shrink-0 items-center justify-center rounded text-text-subtle opacity-0 transition-opacity group-hover/project:opacity-100 group-focus-within/project:opacity-100 hover:bg-white/5 hover:text-text"
+                        >
+                          <Ellipsis className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                       <button
-                        onClick={() => void newSessionInProject(project.path)}
+                        onClick={() => newSessionFor(project)}
+                        disabled={!!project.host && !project.host.online}
                         title={t('sidebar.newSessionInProject')}
                         className="press-scale flex h-5 w-5 shrink-0 items-center justify-center sq sq-base rounded text-text-subtle hover:bg-white/5 hover:text-text"
                       >
@@ -705,7 +1006,9 @@ export function Sidebar({
                       <>
                         <ul className="mt-0.5 flex flex-col gap-0.5 pl-2">
                           {project.sessions.map((chat) => {
-                            const sending = !!sendingChats[chat.id] || !!runningAutomation[chat.id]
+                            const sending = chat.remote
+                              ? chat.remote.row.busy
+                              : !!sendingChats[chat.id] || !!runningAutomation[chat.id]
                             const subs = subsByParent.get(chat.id) ?? []
                             const subsOpen = expandedSubs.has(chat.id)
                             // How many of this session's delegates are working
@@ -782,6 +1085,8 @@ export function Sidebar({
                                   {editingId === chat.id ? (
                                     <input
                                       autoFocus
+                                      aria-label={t('sidebar.menu.rename')}
+                                      maxLength={chat.remote ? 200 : undefined}
                                       value={draftTitle}
                                       onChange={(e) => setDraftTitle(e.target.value)}
                                       onKeyDown={onRenameKeyDown}
@@ -792,7 +1097,18 @@ export function Sidebar({
                                     />
                                   ) : (
                                     <button
-                                      onClick={() => selectChat(chat.id)}
+                                      onClick={() => {
+                                        if (chat.remote) {
+                                          showHosted({
+                                            host: chat.remote.host,
+                                            session: chat.remote.row.id
+                                          })
+                                          return
+                                        }
+                                        showHosted(null)
+                                        void selectChat(chat.id)
+                                      }}
+                                      data-hosted-session={chat.remote?.row.id}
                                       onDoubleClick={() => beginRename(chat)}
                                       title={sessionRowTitle(chat, status?.titles ?? [], t)}
                                       className="min-w-0 flex-1 text-left"
@@ -863,7 +1179,7 @@ export function Sidebar({
                                     // active chat, so a session streaming in the background
                                     // could not be stopped without switching to it first.
                                     <button
-                                      onClick={() => stop(chat.id)}
+                                      onClick={() => stopRow(chat)}
                                       title={t('sidebar.stopSession')}
                                       className="group/stop flex h-6 w-6 shrink-0 items-center justify-center sq sq-md rounded-md text-accent transition-colors hover:bg-white/10"
                                     >
@@ -901,7 +1217,13 @@ export function Sidebar({
                                         </span>
                                       )}
                                       <button
-                                        onClick={() => deleteChat(chat.id)}
+                                        onClick={() => deleteRow(chat)}
+                                        disabled={
+                                          !!chat.remote &&
+                                          (!chat.remote.host.online ||
+                                            !chat.remote.host.projects ||
+                                            chat.remote.row.creating)
+                                        }
                                         title={t('sidebar.deleteSession')}
                                         className="absolute inset-0 flex items-center justify-center sq sq-md rounded-md text-text-subtle opacity-0 transition-[opacity,color,background-color] hover:bg-white/5 hover:text-danger group-hover:opacity-100 group-focus-within:opacity-100"
                                       >
@@ -941,7 +1263,10 @@ export function Sidebar({
                                             />
                                           ) : (
                                             <button
-                                              onClick={() => selectChat(sub.id)}
+                                              onClick={() => {
+                                                showHosted(null)
+                                                void selectChat(sub.id)
+                                              }}
                                               onDoubleClick={() => beginRename(sub)}
                                               title={sub.title}
                                               className="min-w-0 flex-1 truncate text-left"
@@ -990,6 +1315,34 @@ export function Sidebar({
         </section>
       </div>
 
+      {menuProject?.host && projectMenu && (
+        <SessionContextMenu
+          x={projectMenu.x}
+          y={projectMenu.y}
+          onClose={() => setProjectMenu(null)}
+          items={[
+            {
+              label: t('sidebar.newSessionInProject'),
+              icon: Plus,
+              onSelect: () => newSessionFor(menuProject)
+            },
+            {
+              label: t('hosting.clearSessions'),
+              icon: Trash2,
+              danger: true,
+              disabled: !menuProject.sessions.length,
+              onSelect: () => removeHosted(menuProject.host!, menuProject.name)
+            },
+            {
+              label: t('hosting.deleteProject'),
+              icon: Trash2,
+              danger: true,
+              disabled: !menuProject.host.generations?.[menuProject.name],
+              onSelect: () => removeHosted(menuProject.host!, menuProject.name, undefined, true)
+            }
+          ]}
+        />
+      )}
       {contextMenu && (
         <SessionContextMenu
           x={contextMenu.x}
@@ -1000,6 +1353,21 @@ export function Sidebar({
       )}
 
       <div className="border-t border-border px-3 py-2">
+        {tunnelLive && (
+          <SidebarNavItem className="w-full" onClick={() => navigate('/settings/mcp-tunnel')}>
+            <span className={cn('mx-1 h-2 w-2 shrink-0 rounded-full', tunnelColor)} />
+            <span className="flex-1">{t('mcpTunnel.heading')}</span>
+            <span className="text-xs text-text-muted">
+              {t(
+                tunnel.phase === 'online'
+                  ? 'mcpTunnel.live'
+                  : tunnel.phase === 'starting'
+                    ? 'mcpTunnel.starting'
+                    : 'mcpTunnel.reconnecting'
+              )}
+            </span>
+          </SidebarNavItem>
+        )}
         <SidebarNavItem className="w-full" onClick={() => navigate('/settings')}>
           <Settings aria-hidden="true" className="h-4 w-4 shrink-0 opacity-80" />
           <span className="flex-1">{t('sidebar.settings')}</span>
@@ -1061,6 +1429,7 @@ function SessionContextMenu({
       {items.map((item) => (
         <ContextMenuRow
           key={item.label}
+          role="menuitem"
           label={item.label}
           icon={item.icon}
           danger={item.danger}

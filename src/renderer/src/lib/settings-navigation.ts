@@ -1,7 +1,10 @@
 import {
   Activity,
   Bell,
+  Cable,
+  Clapperboard,
   DatabaseBackup,
+  Server,
   GitBranch,
   Globe,
   Image,
@@ -37,8 +40,11 @@ export const SETTINGS_GROUPS = [
     items: [
       { id: 'skills', label: 'sidebar.skills', icon: Lightbulb },
       { id: 'mcp', label: 'sidebar.mcpServers', icon: Plug },
+      { id: 'mcp-tunnel', label: 'mcpTunnel.heading', icon: Cable },
       { id: 'engineering', label: 'engineering.heading', icon: ScanEye },
       { id: 'cheat', label: 'cheat.title', icon: ScanLine },
+      { id: 'animation', label: 'animationTools.title', icon: Clapperboard },
+      { id: 'hosting', label: 'hosting.heading', icon: Server },
       { id: 'backup', label: 'settings.backup.heading', icon: DatabaseBackup }
     ]
   },

@@ -1,3 +1,4 @@
+import type { AnimationState } from '../shared/animation-tools'
 import type { CheatState } from '../shared/cheat'
 import type { EngineeringState } from '../shared/engineering-tools'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
@@ -12,6 +13,7 @@ import type {
   BrowserTab,
   BrowserProxyConfig,
   RemoteState,
+  McpTunnelState,
   RemoteDelta,
   SessionsUpdated,
   MessagesUpdated,
@@ -56,6 +58,33 @@ const roxy: RoxyApi = {
       ipcRenderer.invoke(CHANNELS.filesSearch, sessionId, query, options),
     replace: (sessionId, query, replacement, options, paths) =>
       ipcRenderer.invoke(CHANNELS.filesReplace, sessionId, query, replacement, options, paths)
+  },
+  hosting: {
+    subscriptions: () => ipcRenderer.invoke(CHANNELS.hostingSubscriptions),
+    list: () => ipcRenderer.invoke(CHANNELS.hostingList),
+    pair: (name, address, key) => ipcRenderer.invoke(CHANNELS.hostingPair, name, address, key),
+    forget: (id) => ipcRenderer.invoke(CHANNELS.hostingForget, id),
+    call: (id, action) => ipcRenderer.invoke(CHANNELS.hostingCall, id, action)
+  },
+  animation: {
+    demo: (id, play) => ipcRenderer.invoke(CHANNELS.animationDemo, id, play),
+    browse: (query, cursor) => ipcRenderer.invoke(CHANNELS.animationBrowse, query, cursor),
+    media: (id, key) => ipcRenderer.invoke(CHANNELS.animationMedia, id, key),
+    library: () => ipcRenderer.invoke(CHANNELS.animationLibrary),
+    guide: (id) => ipcRenderer.invoke(CHANNELS.animationGuide, id),
+    importLibrary: () => ipcRenderer.invoke(CHANNELS.animationImport),
+    state: () => ipcRenderer.invoke(CHANNELS.animationState),
+    update: (patch) => ipcRenderer.invoke(CHANNELS.animationUpdate, patch),
+    install: (workshopOnly) => ipcRenderer.invoke(CHANNELS.animationInstall, workshopOnly),
+    installBlocks: () => ipcRenderer.invoke(CHANNELS.blockInstall),
+    installAlpine: () => ipcRenderer.invoke(CHANNELS.alpineInstall),
+    cancel: () => ipcRenderer.invoke(CHANNELS.animationCancel),
+    onChanged: (callback) => {
+      const handler = (_event: Electron.IpcRendererEvent, state: AnimationState): void =>
+        callback(state)
+      ipcRenderer.on(CHANNELS.animationChanged, handler)
+      return () => ipcRenderer.removeListener(CHANNELS.animationChanged, handler)
+    }
   },
   cheat: {
     state: () => ipcRenderer.invoke(CHANNELS.cheatState),
@@ -321,6 +350,18 @@ const roxy: RoxyApi = {
     installSkill: (id, reviewId) => ipcRenderer.invoke(CHANNELS.catalogInstallSkill, id, reviewId),
     mcpSetup: (id) => ipcRenderer.invoke(CHANNELS.catalogMcpSetup, id),
     installMcp: (input) => ipcRenderer.invoke(CHANNELS.catalogInstallMcp, input)
+  },
+  mcpTunnel: {
+    status: () => ipcRenderer.invoke(CHANNELS.tunnelStatus),
+    start: () => ipcRenderer.invoke(CHANNELS.tunnelStart),
+    stop: () => ipcRenderer.invoke(CHANNELS.tunnelStop),
+    copyToken: () => ipcRenderer.invoke(CHANNELS.tunnelCopy),
+    onState: (callback) => {
+      const handler = (_event: Electron.IpcRendererEvent, state: McpTunnelState): void =>
+        callback(state)
+      ipcRenderer.on(CHANNELS.tunnelState, handler)
+      return () => ipcRenderer.removeListener(CHANNELS.tunnelState, handler)
+    }
   },
   mcp: {
     list: () => ipcRenderer.invoke(CHANNELS.mcpList),

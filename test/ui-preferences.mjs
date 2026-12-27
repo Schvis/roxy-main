@@ -85,6 +85,7 @@ const window = {
   removeEventListener: (name) => windowEvents.delete(name)
 }
 const document = { querySelector: () => null, activeElement: null }
+const hosting = { active: null }
 function load(path, extra = '', overrides = {}) {
   const source = readFileSync(path, 'utf8') + extra
   const module = { exports: {} }
@@ -110,6 +111,10 @@ function load(path, extra = '', overrides = {}) {
       }
     },
     '../lib/store': { useRoxyStore: (selector) => selector(state) },
+    '../lib/hosting': {
+      useHosting: (selector) => selector(hosting),
+      showHosted: (target) => (hosting.active = target)
+    },
     '../lib/api': { api: {} },
     './ContextMenu': {
       ContextMenuSurface: () => null,
@@ -188,6 +193,7 @@ state.selectChat = async (id) => botSelections.push(id)
 const botButton = (tree, id) =>
   nodes(tree).find((node) => node.type === 'button' && node.props['aria-label'] === '@' + id)
 for (const rail of [false, true]) {
+  hosting.active = { session: 'remote' }
   let strip = render(botsUI.BotsSection, { rail })
   const alpha = botButton(strip.tree, 'alpha')
   assert.equal(alpha.props.draggable, true)
@@ -207,10 +213,12 @@ for (const rail of [false, true]) {
   strip = render(botsUI.BotsSection, { rail }, strip.context)
   botButton(strip.tree, 'alpha').props.onClick()
   assert.equal(botSelections.length, 0, 'drop must not open a chat')
+  assert.equal(hosting.active?.session, 'remote', 'drop must not leave the hosted chat')
   botButton(strip.tree, 'alpha').props.onKeyDown({ key: 'Enter' })
   botButton(strip.tree, 'alpha').props.onMouseDown()
   botButton(strip.tree, 'alpha').props.onClick()
   assert.equal(botSelections.pop(), 'chat-alpha')
+  assert.equal(hosting.active, null, 'selecting a local bot must leave the hosted chat')
   botButton(strip.tree, 'alpha').props.onKeyDown({
     key: 'ArrowRight',
     shiftKey: true,

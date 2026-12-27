@@ -40,6 +40,7 @@ const notify = (): void => {
   for (const callback of changed) callback()
 }
 
+let tunnel: Awaited<ReturnType<typeof window.roxy.mcpTunnel.status>> = { phase: 'off' }
 /** In-memory IPC stand-in only. UI and store are the production implementations. */
 Object.assign(window.roxy, {
   windowIsMaximized: async () => false,
@@ -47,6 +48,18 @@ Object.assign(window.roxy, {
   windowMaximize: async () => {},
   windowClose: async () => {},
   files: { onChanged: () => () => {} },
+  mcpTunnel: {
+    status: async () => tunnel,
+    start: async () =>
+      (tunnel = {
+        phase: 'online',
+        url: 'https://example.com/api/mcp/test',
+        persistent: true
+      }),
+    stop: async () => (tunnel = { phase: 'off' }),
+    copyToken: async () => {},
+    onState: () => () => {}
+  } satisfies typeof window.roxy.mcpTunnel,
   bots: {
     list: async () => [...bots],
     reorder: async (ids: string[]) => {

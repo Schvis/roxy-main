@@ -15,6 +15,7 @@ import {
   ChevronRight,
   ChevronsUpDown,
   Image,
+  RefreshCw,
   Search,
   Wrench,
   X
@@ -32,6 +33,8 @@ import { PromptSelectModal } from './PromptSelectModal'
 import { useMenuAnchor } from '../lib/useMenuAnchor'
 import { rowOffsets, visibleRange } from '../lib/windowing'
 import { cn } from '../lib/cn'
+import type { SessionConfig } from '@shared/session-config'
+import type { ConnectedProvider } from '@shared/types'
 
 const MENU_W = 320
 const ROW_H = 32
@@ -68,19 +71,70 @@ export function ModelPicker({
   width?: number
   outsideRef?: RefObject<HTMLElement>
 } = {}): JSX.Element {
-  const navigate = useNavigate()
-  const { t } = useTranslation()
   const providers = useRoxyStore((s) => s.providers)
   const settings = useRoxyStore((s) => s.settings)
   const activeChat = useRoxyStore((s) => s.chats.find((c) => c.id === s.activeChatId))
   const selectModel = useRoxyStore((s) => s.selectModel)
-  const setActivePromptId = useRoxyStore((s) => s.setActivePromptId)
   const models = useRoxyStore((s) => s.modelCatalog)
   const modelsTried = useRoxyStore((s) => s.modelsTried)
   const modelErrors = useRoxyStore((s) => s.modelErrors)
   const modelsLoading = useRoxyStore((s) => s.modelsLoading)
   const ensureModels = useRoxyStore((s) => s.ensureModels)
   const hiddenModels = useRoxyStore((s) => s.hiddenModels)
+  return (
+    <ModelPickerView
+      {...{
+        providers,
+        config: resolveSessionConfig(activeChat, settings),
+        models,
+        modelsTried,
+        modelsLoading,
+        modelErrors,
+        ensureModels,
+        hiddenModels,
+        selectModel,
+        side,
+        width,
+        outsideRef
+      }}
+    />
+  )
+}
+
+type PickerProps = Pick<
+  ReturnType<typeof useRoxyStore.getState>,
+  'modelsTried' | 'modelsLoading' | 'modelErrors' | 'ensureModels' | 'hiddenModels' | 'selectModel'
+> & {
+  providers: Pick<ConnectedProvider, 'id' | 'name' | 'seedId' | 'defaultModel'>[]
+  config: SessionConfig
+  models: ReturnType<typeof useRoxyStore.getState>['modelCatalog']
+  side?: 'top' | 'bottom'
+  width?: number
+  outsideRef?: RefObject<HTMLElement>
+  disabled?: boolean
+  settingsPath?: string
+  refreshModels?: (id: string) => void
+}
+export function ModelPickerView({
+  providers,
+  config,
+  models,
+  modelsTried,
+  modelsLoading,
+  modelErrors,
+  ensureModels,
+  hiddenModels,
+  selectModel,
+  side = 'top',
+  width = MENU_W,
+  outsideRef,
+  disabled,
+  refreshModels,
+  settingsPath = '/settings'
+}: PickerProps): JSX.Element {
+  const navigate = useNavigate()
+  const { t } = useTranslation()
+  const setActivePromptId = useRoxyStore((s) => s.setActivePromptId)
   const ensureHiddenModels = useRoxyStore((s) => s.ensureHiddenModels)
 
   const [open, setOpen] = useState(false)
@@ -104,7 +158,6 @@ export function ModelPicker({
   })
   const { band, reset: resetScroll } = useWindow(listRef, open)
   const [accountOverflow, setAccountOverflow] = useState({ before: false, after: false })
-  const config = useMemo(() => resolveSessionConfig(activeChat, settings), [activeChat, settings])
   const activeProvider = useMemo(
     () =>
       (config.providerId ? providers.find((p) => p.id === config.providerId) : providers[0]) ??
@@ -133,6 +186,10 @@ export function ModelPicker({
     void ensureHiddenModels()
     if (activeProvider) void ensureModels(activeProvider.id)
   }, [activeProvider, ensureModels, ensureHiddenModels])
+
+  useEffect(() => {
+    if (disabled) setOpen(false)
+  }, [disabled])
 
   useEffect(() => {
     if (open && selectedProviderId) void ensureModels(selectedProviderId)
@@ -320,6 +377,7 @@ export function ModelPicker({
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
+        disabled={disabled}
         className={triggerClass}
         title={activeProvider ? `${activeProvider.name}: ${triggerLabel}` : triggerLabel}
         aria-label={`${t('bots.model')}: ${triggerLabel}`}
@@ -355,6 +413,19 @@ export function ModelPicker({
                     {providers.length}
                   </span>
                 </span>
+                {refreshModels && currentProvider && (
+                  <button
+                    type="button"
+                    title={t('hosting.refreshModels')}
+                    aria-label={t('hosting.refreshModels')}
+                    disabled={loading}
+                    onClick={() => refreshModels(currentProvider.id)}
+                    className="ms-auto flex h-6 items-center gap-1.5 rounded px-1.5 text-xs text-text-muted hover:bg-surface-2 hover:text-text"
+                  >
+                    <span className="tabular-nums">{currentCatalog.length}</span>
+                    <RefreshCw className={cn('h-3 w-3', loading && 'animate-spin')} />
+                  </button>
+                )}
                 {(accountOverflow.before || accountOverflow.after) && (
                   <div className="flex items-center gap-0.5">
                     {(['before', 'after'] as const).map((direction) => (
@@ -606,7 +677,7 @@ export function ModelPicker({
                           type="button"
                           onClick={() => {
                             setOpen(false)
-                            navigate('/settings')
+                            navigate(settingsPath)
                           }}
                           className="text-accent hover:underline"
                         />
@@ -629,7 +700,8 @@ export function ModelPicker({
                     <button
                       type="button"
                       onClick={() => {
-                        if (currentProvider) void ensureModels(currentProvider.id)
+                        if (currentProvider)
+                          void (refreshModels ?? ensureModels)(currentProvider.id)
                       }}
                       className="text-accent hover:underline"
                     >
@@ -639,7 +711,7 @@ export function ModelPicker({
                       type="button"
                       onClick={() => {
                         setOpen(false)
-                        navigate('/settings')
+                        navigate(settingsPath)
                       }}
                       className="text-text-muted hover:underline"
                     >

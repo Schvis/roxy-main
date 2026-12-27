@@ -15,6 +15,7 @@ import type { WorkspaceSnapshot } from '@shared/workspace-inspector'
 import { useFileDiagnostics } from '../lib/useFileDiagnostics'
 import { api } from '../lib/api'
 import { useRoxyStore } from '../lib/store'
+import { sessionWorkspace } from '../lib/sessionWorkspace'
 import { observeTheme, readTheme, type CanvasTheme } from '../canvas/theme'
 import {
   editorDocumentKey,
@@ -148,7 +149,7 @@ export default function FileEditor({
     let cancelled = false
     const current = editorDocuments.get(key)
     const revision = current?.revision
-    void api.workspace
+    void sessionWorkspace(sessionId)
       .read(sessionId, selection.rootId, selection.path, false)
       .then((result) => {
         if (cancelled) return
@@ -366,7 +367,12 @@ export default function FileEditor({
     entry.changed()
     editor.current?.updateOptions({ readOnly: true })
     try {
-      const result = await api.workspace.read(sessionId, selection.rootId, selection.path, false)
+      const result = await sessionWorkspace(sessionId).read(
+        sessionId,
+        selection.rootId,
+        selection.path,
+        false
+      )
       if (!result.ok || !result.revision) {
         setFailure(result.ok ? 'unavailable' : result.reason)
         return

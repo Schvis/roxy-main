@@ -26,6 +26,7 @@ import type {
   ModelCatalogResult,
   RemoteDelta,
   RemoteState,
+  McpTunnelState,
   SessionsUpdated,
   SetWorktreeRootResult,
   SubagentDelta
@@ -205,6 +206,7 @@ interface RoxyStore {
   runningSubagents: Record<string, true>
   /** Remote Workspace sharing status — mirrors the main process's RemoteState. */
   remote: RemoteState
+  mcpTunnel: McpTunnelState | null
   /** Background processes for the active session (the Services panel). */
   services: ServiceView[]
   /** Is a `git` binary available at all? null until probed once. */
@@ -1480,6 +1482,7 @@ export const useRoxyStore = create<RoxyStore>((set, get) => ({
   runningSubagents: {},
   subagentPreviews: {},
   remote: { phase: 'idle', guests: 0, rev: 0 },
+  mcpTunnel: null,
   services: [],
   gitAvailable: null,
   ...loadRepoStatusCache(),

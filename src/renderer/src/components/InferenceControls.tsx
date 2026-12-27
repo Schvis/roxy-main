@@ -29,7 +29,7 @@ import { cn } from '../lib/cn'
  * hidden`, so "hangs off" means "is silently cut". `width` is the menu's width
  * in px and must match the class it renders with.
  */
-function usePopover(
+export function usePopover(
   width: number,
   side: 'top' | 'bottom' = 'top'
 ): {
@@ -127,7 +127,7 @@ export const triggerClass =
  * `flex-col` + `overflow-y-auto` let the `maxHeight` the anchor computes turn a
  * tall list into a scrolling one instead of one that runs off the top.
  */
-const popoverClass =
+export const popoverClass =
   'animate-pop-in absolute bottom-full z-50 mb-2 flex flex-col overflow-y-auto sq-frame sq-xl sq-fill-elevated sq-ring edge edge-strong edge-panel rounded-xl border border-border bg-elevated shadow-float origin-bottom-left'
 /** The same menu, opening DOWNWARD — for pickers that sit in a side panel. */
 const popoverDownClass =
@@ -285,10 +285,21 @@ const EFFORTS = [
 ] as const satisfies readonly { value: ReasoningEffort; labelKey: string }[]
 
 export function ThinkingPicker(): JSX.Element | null {
-  const { t } = useTranslation()
   const info = useActiveModelInfo()
   const config = useSessionConfig()
   const setReasoningEffort = useRoxyStore((s) => s.setReasoningEffort)
+  return <ThinkingPickerView {...{ info, config, setReasoningEffort }} />
+}
+export function ThinkingPickerView({
+  info,
+  config,
+  setReasoningEffort
+}: {
+  info?: ModelInfo
+  config: SessionConfig
+  setReasoningEffort: (level: ReasoningEffort) => void
+}): JSX.Element | null {
+  const { t } = useTranslation()
   const { open, setOpen, ref, anchor } = usePopover(POPOVER_W)
 
   if (!info?.reasoning) return null
@@ -383,9 +394,20 @@ export function AgentPicker({
 }: {
   side?: 'top' | 'bottom'
 } = {}): JSX.Element {
-  const { t } = useTranslation()
   const activeAgentId = useRoxyStore((s) => s.activeAgentId)
   const setActiveAgent = useRoxyStore((s) => s.setActiveAgent)
+  return <AgentPickerView {...{ activeAgentId, setActiveAgent, side }} />
+}
+export function AgentPickerView({
+  activeAgentId,
+  setActiveAgent,
+  side = 'top'
+}: {
+  activeAgentId: string
+  setActiveAgent: (id: string) => void
+  side?: 'top' | 'bottom'
+}): JSX.Element {
+  const { t } = useTranslation()
   const { open, setOpen, ref, anchor } = usePopover(AGENT_POPOVER_W, side)
 
   const active = getAgent(activeAgentId) ?? getAgent(DEFAULT_AGENT_ID)!
@@ -604,10 +626,21 @@ export function PromptPicker(): JSX.Element {
 }
 
 export function ContextPicker(): JSX.Element | null {
-  const { t } = useTranslation()
   const info = useActiveModelInfo()
   const config = useSessionConfig()
   const setContextLimit = useRoxyStore((s) => s.setContextLimit)
+  return <ContextPickerView {...{ info, config, setContextLimit }} />
+}
+export function ContextPickerView({
+  info,
+  config,
+  setContextLimit
+}: {
+  info?: ModelInfo
+  config: SessionConfig
+  setContextLimit: (limit: number) => void
+}): JSX.Element | null {
+  const { t } = useTranslation()
   const { open, setOpen, ref, anchor } = usePopover(POPOVER_W)
 
   const max = info ? effectiveContextMax(info) : 0
@@ -808,7 +841,6 @@ interface Category {
  * results, other) with a reserved-for-response segment + a Compact button.
  */
 export function ContextMeter(): JSX.Element {
-  const { t } = useTranslation()
   const info = useActiveModelInfo()
   const config = useSessionConfig()
   const messages = useRoxyStore((s) => s.messages)
@@ -822,11 +854,6 @@ export function ContextMeter(): JSX.Element {
   const ensureProjectInstructions = useRoxyStore((s) => s.ensureProjectInstructions)
   const compactConversation = useRoxyStore((s) => s.compactConversation)
   const compacting = useRoxyStore((s) => (activeChatId ? !!s.compactingChats[activeChatId] : false))
-  const [open, setOpen] = useState(false)
-  // The rightmost control in the footer, so the most exposed to the window edge.
-  const ref = useRef<HTMLDivElement>(null)
-  const anchor = useMenuAnchor(ref, open, POPOVER_W)
-
   const chat = chats.find((c) => c.id === activeChatId)
   // Load the workspace's instruction files so systemTokens counts them; the
   // subscription above re-renders the meter once they resolve.
@@ -856,6 +883,51 @@ export function ContextMeter(): JSX.Element {
     [chat, info?.id, activeAgentId, projectInstructions]
   )
   const toolDefsTokens = chat?.workspacePath ? 1100 : 0
+  return (
+    <ContextMeterView
+      {...{
+        info,
+        config,
+        messagesTokens,
+        toolTokens,
+        otherTokens,
+        systemTokens,
+        toolDefsTokens,
+        compactConversation,
+        compacting
+      }}
+      empty={!counted.length}
+    />
+  )
+}
+
+export function ContextMeterView({
+  info,
+  config,
+  messagesTokens,
+  toolTokens,
+  otherTokens,
+  systemTokens,
+  toolDefsTokens,
+  compactConversation,
+  compacting,
+  empty
+}: {
+  info?: ModelInfo
+  config: SessionConfig
+  messagesTokens: number
+  toolTokens: number
+  otherTokens: number
+  systemTokens: number
+  toolDefsTokens: number
+  compactConversation: () => void
+  compacting: boolean
+  empty: boolean
+}): JSX.Element {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  const anchor = useMenuAnchor(ref, open, POPOVER_W)
   const used = messagesTokens + toolTokens + otherTokens + systemTokens + toolDefsTokens
 
   const modelCtx = info ? effectiveContextMax(info) : undefined
@@ -972,7 +1044,7 @@ export function ContextMeter(): JSX.Element {
             <button
               type="button"
               onClick={() => void compactConversation()}
-              disabled={compacting || counted.length === 0}
+              disabled={compacting || empty}
               className="press-scale mt-2.5 flex w-full items-center justify-center gap-1.5 sq sq-lg sq-ring rounded-lg border border-border bg-surface-2 px-3 py-1.5 text-xs text-text hover:border-border-strong hover:bg-elevated disabled:opacity-40"
             >
               {compacting ? (

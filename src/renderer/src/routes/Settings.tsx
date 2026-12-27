@@ -1,4 +1,5 @@
 import { EngineeringTools } from '../components/EngineeringTools'
+import { AnimationTools } from '../components/AnimationTools'
 import { CheatTools } from '../components/CheatTools'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useNavigate, useLocation, useParams } from 'react-router-dom'
@@ -37,6 +38,7 @@ import { CodeHosts } from '../components/CodeHosts'
 import { CookiePanel } from '../components/CookiePanel'
 import { ProxyPanel } from '../components/ProxyPanel'
 import { ConfigBackup } from '../components/ConfigBackup'
+import { HostingSettings } from '../components/HostingSettings'
 import { ActivitySection } from '../components/ActivitySection'
 import { NotificationSettings } from '../components/NotificationSettings'
 import { MotionSettings } from '../components/MotionSettings'
@@ -55,6 +57,7 @@ import { prefersReducedMotion } from '../lib/motion'
 import Themes from './Themes'
 import Skills from './Skills'
 import Mcp from './Mcp'
+import { McpTunnel } from '../components/McpTunnel'
 
 /** The section heading repeated down the page. */
 const SECTION_HEADING = 'mb-3 text-xs font-semibold uppercase tracking-wide text-text-subtle'
@@ -1053,6 +1056,14 @@ export default function Settings(): JSX.Element {
           {(visited.has('mcp') || panel === 'mcp') && <Mcp active={panel === 'mcp'} />}
         </div>
         <div
+          id="settings-mcp-tunnel-panel"
+          role="region"
+          aria-labelledby="settings-mcp-tunnel"
+          hidden={panel !== 'mcp-tunnel'}
+        >
+          {(visited.has('mcp-tunnel') || panel === 'mcp-tunnel') && <McpTunnel />}
+        </div>
+        <div
           id="settings-engineering-panel"
           role="region"
           aria-labelledby="settings-engineering"
@@ -1069,6 +1080,16 @@ export default function Settings(): JSX.Element {
           hidden={panel !== 'cheat'}
         >
           {(visited.has('cheat') || panel === 'cheat') && <CheatTools active={panel === 'cheat'} />}
+        </div>
+        <div
+          id="settings-animation-panel"
+          role="region"
+          aria-labelledby="settings-animation"
+          hidden={panel !== 'animation'}
+        >
+          {(visited.has('animation') || panel === 'animation') && (
+            <AnimationTools active={panel === 'animation'} />
+          )}
         </div>
         <div
           id="settings-activity-panel"
@@ -1404,6 +1425,22 @@ export default function Settings(): JSX.Element {
           </div>
         </section>
 
+        {/* Distinct from "Providers" above on purpose: that list is who runs the
+          MODEL, this one is where the CODE lives. GitHub appears in both, as
+          two unrelated accounts. */}
+        <section hidden={panel !== 'accounts'} className="mb-8">
+          <h2 id="settings-code-hosts" className={SECTION_HEADING}>
+            {t('settings.codeHosts.heading')}
+          </h2>
+          <CodeHosts />
+        </section>
+
+        {panel === 'hosting' && (
+          <section id="settings-hosting-panel" aria-labelledby="settings-hosting">
+            <h2 className={SECTION_HEADING}>{t('hosting.heading')}</h2>
+            <HostingSettings />
+          </section>
+        )}
         <section
           id="settings-backup-panel"
           role="region"

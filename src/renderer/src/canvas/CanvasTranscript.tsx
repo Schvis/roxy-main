@@ -38,6 +38,8 @@ function loadLogo(): Promise<HTMLImageElement> {
 }
 
 export interface CanvasTranscriptProps {
+  hosted?: boolean
+  hostedActivityStart?: number
   transparent?: boolean
   messages: Message[]
   streaming: MessagePart[] | null
@@ -50,6 +52,8 @@ export interface CanvasTranscriptProps {
 }
 
 export function CanvasTranscript({
+  hosted = false,
+  hostedActivityStart,
   transparent = false,
   messages,
   streaming,
@@ -80,7 +84,8 @@ export function CanvasTranscript({
     setEditing(null)
     setDeleteError(null)
   }, [chatId])
-  const activityStartedAt = useRoxyStore((s) => (chatId ? s.activityStartedAt[chatId] : undefined))
+  const localActivity = useRoxyStore((s) => (chatId ? s.activityStartedAt[chatId] : undefined))
+  const activityStartedAt = hosted ? hostedActivityStart : localActivity
   // The queue is fetched with the messages, so it is only trustworthy once
   // this chat's transcript has landed.
   const queueLoaded = useRoxyStore((s) => s.messagesChatId === chatId)
@@ -147,10 +152,12 @@ export function CanvasTranscript({
               : context.now - Math.max(0, Date.now() - activityStartedAt),
           botUsername: ownBot?.username,
           streamingBot: speaker,
-          bots,
-          subagentIds: new Set(chats.filter((chat) => chat.kind === 'sub').map((chat) => chat.id)),
-          queue,
-          queueLoaded,
+          bots: hosted ? [] : bots,
+          subagentIds: hosted
+            ? new Set<string>()
+            : new Set(chats.filter((chat) => chat.kind === 'sub').map((chat) => chat.id)),
+          queue: hosted ? [] : queue,
+          queueLoaded: !hosted && queueLoaded,
           botAvatar: botAvatarUrl,
           canCancel: (part) => {
             if (part.tool === 'task') return Boolean(part.subChatId)
@@ -164,6 +171,7 @@ export function CanvasTranscript({
       )
     },
     [
+      hosted,
       messages,
       streaming,
       activityStartedAt,
@@ -183,6 +191,7 @@ export function CanvasTranscript({
   )
 
   const onAction = (action: HitAction): void => {
+    if (hosted && action.type !== 'cancel') return
     if (
       action.type === 'edit-prompt' ||
       action.type === 'resend-prompt' ||

@@ -1,5 +1,6 @@
 import { resolveWorkspaceFile } from '../lib/workspace-navigation'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { api } from '../lib/api'
 import {
   Check,
   Copy,
@@ -20,7 +21,7 @@ import type {
   WorkspaceSnapshot
 } from '@shared/workspace-inspector'
 import { statusKeyForSession } from '@shared/workstream'
-import { api } from '../lib/api'
+import { sessionWorkspace } from '../lib/sessionWorkspace'
 import { cn } from '../lib/cn'
 import { useRoxyStore } from '../lib/store'
 import { DiffViewer } from './diff/DiffViewer'
@@ -35,7 +36,8 @@ const GitRepositoriesView = lazy(() =>
 
 export function useWorkspaceInspection(
   chat: Chat | undefined,
-  open: boolean
+  open: boolean,
+  hostedKey?: string
 ): {
   snapshot: WorkspaceSnapshot | null
   failed: boolean
@@ -52,20 +54,20 @@ export function useWorkspaceInspection(
   const [snapshot, setSnapshot] = useState<{ scope: string; value: WorkspaceSnapshot } | null>(null)
   const [failed, setFailed] = useState(false)
   const [revision, setRevision] = useState(0)
-  const sessionId = owner?.kind !== 'bot' && owner?.workspacePath ? owner.id : null
+  const sessionId = hostedKey ?? (owner?.kind !== 'bot' && owner?.workspacePath ? owner.id : null)
   const closedStatus = open ? undefined : status
   const scope = JSON.stringify([sessionId, owner?.workspacePath, owner?.worktreePath, owner?.repos])
 
   // Open inspectors also refresh non-Git folders and retry transient failures quietly.
   useEffect(() => {
-    if (!sessionId || !open) return
+    if (!sessionId || (!open && !hostedKey)) return
     const refresh = (): void => {
       if (document.visibilityState === 'visible') setRevision((value) => value + 1)
     }
     const stopFiles = api.files.onChanged((payload) => {
       if (!payload.sessionId || payload.sessionId === sessionId) refresh()
     })
-    const timer = setInterval(refresh, 5000)
+    const timer = setInterval(refresh, open ? 5000 : 15000)
     window.addEventListener('focus', refresh)
     document.addEventListener('visibilitychange', refresh)
     return () => {
@@ -74,12 +76,12 @@ export function useWorkspaceInspection(
       window.removeEventListener('focus', refresh)
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [sessionId, open])
+  }, [sessionId, open, hostedKey])
 
   useEffect(() => {
     if (!sessionId) return
     let cancelled = false
-    void api.workspace
+    void sessionWorkspace(sessionId)
       .inspect(sessionId)
       .then((value) => {
         if (!cancelled) {
@@ -273,7 +275,7 @@ export function WorkspaceFileCanvas({
       // Polling must not cancel a slow first read or queue overlapping Git processes.
       if (reading) return
       reading = true
-      void api.workspace
+      void sessionWorkspace(sessionId)
         .read(sessionId, selection.rootId, selection.path, true)
         .then((value) => {
           if (!cancelled) setResult(value)

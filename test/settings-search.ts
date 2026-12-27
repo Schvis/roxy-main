@@ -33,6 +33,9 @@ async function main(): Promise<void> {
   assert.equal(search('new worktree command')[0].entry.target, 'settings-worktree-setup')
   assert.equal(search('worktree location')[0].entry.target, 'settings-worktree-root')
   assert.equal(search('browser password')[0].entry.title, 'proxy.title')
+  assert.equal(search('MCP')[0].entry.section, 'mcp')
+  assert.equal(search('MCP Tunnel')[0].entry.section, 'mcp-tunnel')
+  assert.equal(search('start tunnel')[0].entry.section, 'mcp-tunnel')
   assert(
     search('notification').some(({ entry }) => entry.title === 'settings.notifications.soundsTitle')
   )
@@ -65,6 +68,8 @@ async function main(): Promise<void> {
     'the search index and actual settings navigation must cover the same sections'
   )
   assert.equal(search('cheat')[0].entry.target, 'settings-cheat-title')
+  assert.equal(search('animation tools')[0].entry.target, 'settings-animation-title')
+  assert.equal(pages[pages.findIndex((page) => page.section === 'cheat') + 1].section, 'animation')
   assert.equal(search('replay onboarding')[0].entry.target, 'settings-onboarding-title')
   for (const entry of SETTINGS_SEARCH) {
     assert(i18n.exists(entry.title), entry.title)

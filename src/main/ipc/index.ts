@@ -5,6 +5,7 @@ import {
   readWorkspace,
   writeWorkspace
 } from '../services/workspace-inspector'
+import { registerAnimationIpc, resetAnimationTools } from '../services/animation-tools'
 import { registerCheatIpc, resetCheatTools, closeCheatSession } from '../services/cheat'
 import { registerEngineeringIpc, resetEngineeringTools } from '../services/engineering-tools'
 import { closeEngineeringSession } from '../services/engineering-runtime'
@@ -258,6 +259,7 @@ import {
   trackFeature
 } from '../services/track'
 import * as remote from '../services/remote'
+import { tunnelStatus, startTunnel, stopTunnel, copyTunnelToken } from '../services/mcp-tunnel'
 import { buildExport, applyImport } from '../services/portable'
 import { promises as fsp } from 'node:fs'
 import { BUNDLE_FILENAME } from '../../shared/portable'
@@ -472,6 +474,7 @@ export function registerIpc(): void {
   registerNotificationSoundIpc()
   registerEngineeringIpc()
   registerCheatIpc()
+  registerAnimationIpc()
   // ---- settings ----
   ipcMain.handle(CHANNELS.settingsGetAll, () => repo.getSettings())
   ipcMain.handle(
@@ -720,10 +723,12 @@ export function registerIpc(): void {
   ipcMain.handle(CHANNELS.settingsDefaultWorktreeRoot, () => git.defaultWorktreeRoot())
   ipcMain.handle(CHANNELS.settingsCompleteOnboarding, () => repo.completeOnboarding())
   ipcMain.handle(CHANNELS.settingsReset, async () => {
+    stopTunnel()
     await resetNotificationSounds()
     await resetVoice()
     await resetEngineeringTools()
     await resetCheatTools()
+    await resetAnimationTools()
     // "Wipes all providers" has to include the subscription tokens held by the
     // sidecar, which resetAll() can't see - they aren't in the database. Every
     // sidecar-backed provider has to be named: disconnecting one now leaves the
@@ -2745,6 +2750,46 @@ export function registerIpc(): void {
 
   ipcMain.handle(CHANNELS.forgeSetHostKind, (_e, host: string, kind: ForgeKind | null) => {
     forge.setHostKind(host, kind)
+  })
+  // ---- remote MCP access ----
+  const requireRenderer = (event: Electron.IpcMainInvokeEvent): void => {
+    if (!trustedWallpaper(event)) throw new Error('Untrusted renderer')
+  }
+  ipcMain.handle(CHANNELS.hostingList, async (event) => {
+    requireRenderer(event)
+    return (await import('../hosting/client')).list()
+  })
+  ipcMain.handle(CHANNELS.hostingSubscriptions, async (event) => {
+    requireRenderer(event)
+    return (await import('../hosting/client')).subscriptions()
+  })
+  ipcMain.handle(CHANNELS.hostingPair, async (event, name, address, key) => {
+    requireRenderer(event)
+    return (await import('../hosting/client')).pair(name, address, key)
+  })
+  ipcMain.handle(CHANNELS.hostingForget, async (event, id) => {
+    requireRenderer(event)
+    return (await import('../hosting/client')).forget(id)
+  })
+  ipcMain.handle(CHANNELS.hostingCall, async (event, id, action) => {
+    requireRenderer(event)
+    return (await import('../hosting/client')).call(id, action)
+  })
+  ipcMain.handle(CHANNELS.tunnelStart, (event) => {
+    requireRenderer(event)
+    return startTunnel()
+  })
+  ipcMain.handle(CHANNELS.tunnelStatus, (event) => {
+    requireRenderer(event)
+    return tunnelStatus()
+  })
+  ipcMain.handle(CHANNELS.tunnelStop, (event) => {
+    requireRenderer(event)
+    return stopTunnel()
+  })
+  ipcMain.handle(CHANNELS.tunnelCopy, (event) => {
+    requireRenderer(event)
+    copyTunnelToken()
   })
   // ---- remote (Remote Workspace: share a session to a phone via roxy.gg) ----
   ipcMain.handle(CHANNELS.remoteStart, (_e, input: RemoteStartInput) => remote.start(input))

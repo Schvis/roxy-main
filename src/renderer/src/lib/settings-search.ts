@@ -100,10 +100,23 @@ export const SETTINGS_SEARCH = [
     terms: ['mcp.addServer', 'mcp.kindLocal', 'mcp.kindRemote', 'mcp.editRawJson']
   },
   {
+    section: 'mcp-tunnel',
+    title: 'mcpTunnel.heading',
+    description: 'mcpTunnel.access',
+    target: 'settings-mcp-tunnel-heading',
+    terms: ['mcpTunnel.start', 'mcpTunnel.stop', 'mcpTunnel.setup']
+  },
+  {
     section: 'engineering',
     title: 'engineering.heading',
     description: 'engineering.description',
     terms: ['engineering.toggle', 'engineering.downloadInstall']
+  },
+  {
+    section: 'hosting',
+    title: 'hosting.heading',
+    description: 'hosting.description',
+    terms: ['hosting.connect', 'hosting.bring']
   },
   {
     section: 'backup',
@@ -117,6 +130,32 @@ export const SETTINGS_SEARCH = [
     description: 'cheat.directOverview',
     target: 'settings-cheat-title',
     terms: ['cheat.enable', 'cheat.toolCatalog', 'cheat.sources', 'cheat.prompt']
+  },
+  {
+    section: 'animation',
+    title: 'animationTools.title',
+    description: 'shorts.overview',
+    target: 'settings-animation-title',
+    terms: [
+      'animationTools.gallery',
+      'animationFlow.choose',
+      'animationFlow.setup',
+      'animationFlow.alpine',
+      'animationFlow.blocks',
+      'animationFlow.shorts',
+      'animationTools.exportSettings',
+      'animationTools.fps',
+      'animationTools.workshop',
+      'shorts.title',
+      'shorts.download',
+      'blocks.title',
+      'blocks.steps.blender',
+      'blocks.full',
+      'alpine.title',
+      'alpine.steps.graphics',
+      'animationTools.prompts',
+      'animationTools.import'
+    ]
   },
   {
     section: 'accounts',

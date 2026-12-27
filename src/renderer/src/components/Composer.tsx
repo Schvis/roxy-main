@@ -6,6 +6,7 @@ import {
   useState,
   type ClipboardEvent,
   type DragEvent,
+  type ReactNode,
   type KeyboardEvent
 } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -39,6 +40,11 @@ import {
 import { imageFilesFrom, readImageFile, type ComposerImage } from '../lib/images'
 import { api } from '../lib/api'
 import { ImagePreview } from './ImagePreview'
+import {
+  restoreComposerDraft,
+  updateComposerDraft,
+  type ComposerDraft
+} from '../lib/composerDrafts'
 import { useRoxyStore } from '../lib/store'
 import { cn } from '../lib/cn'
 import { useMenuAnchor } from '../lib/useMenuAnchor'
@@ -47,7 +53,6 @@ import { loadActiveFile, normalizeRoot } from '../lib/ide-state'
 import type { ChatContextAttachment } from '@shared/types'
 import { resolveSessionConfig } from '@shared/session-config'
 
-import { restoreComposerDraft, updateComposerDraft } from '../lib/composerDrafts'
 import { BotAvatar } from './BotAvatar'
 import roxy from '../assets/roxy.png'
 import { HOST_USERNAME } from '@shared/bots'
@@ -60,6 +65,7 @@ export function Composer({
   onSend,
   sending,
   onStop,
+  hosted,
   variant = 'session',
   onOpenCommands
 }: {
@@ -68,6 +74,16 @@ export function Composer({
   sending?: boolean
   onStop?: () => void
   onOpenCommands?: () => void
+  /** Hosted sessions own their draft and account selection outside the local chat store. */
+  hosted?: {
+    draft?: ComposerDraft
+    update: (fn: (draft: ComposerDraft) => ComposerDraft) => void
+    supportsImages: boolean
+    placeholder: string
+    controls: ReactNode
+    disabled: boolean
+    pending: boolean
+  }
   /**
    * `'bot'` strips the controls that only mean something for a project session,
    * so a bot's window reads as a different kind of place at a glance:
@@ -83,7 +99,9 @@ export function Composer({
   variant?: 'session' | 'bot'
 }): JSX.Element {
   const { t } = useTranslation()
-  const draft = useRoxyStore((s) => s.composerDrafts[chatId])
+  const localDraft = useRoxyStore((s) => s.composerDrafts[chatId])
+  const draft = hosted ? hosted.draft : localDraft
+  const allowImages = !hosted || hosted.supportsImages
   const value = draft?.value ?? ''
   const images = draft?.images ?? []
   const updateDraft = (
@@ -92,12 +110,13 @@ export function Composer({
       images: ComposerImage[]
     }
   ): void => {
+    if (hosted) return hosted.update(update)
     useRoxyStore.setState((state) => ({
       composerDrafts: updateComposerDraft(state.composerDrafts, state.chats, chatId, update)
     }))
   }
   const setValue = (next: string | ((current: string) => string)): void => {
-    voice.interrupt()
+    if (!hosted) voice.interrupt()
     updateDraft((current) => ({
       ...current,
       value: typeof next === 'function' ? next(current.value) : next
@@ -310,7 +329,7 @@ export function Composer({
   // input or after whitespace) — matching how you actually type "ask @bob to…".
   const prefix = /(?:^|[\s,;:!?()[\]{}\u00bf\u00a1])@([a-z0-9_-]*)$/i.exec(value.slice(0, caret))
   const mentions =
-    focused && prefix && !mentionDismissed
+    !hosted && focused && prefix && !mentionDismissed
       ? recipients.filter((bot) => bot.username.startsWith(prefix[1].toLowerCase())).slice(0, 8)
       : []
   const selectedMention = Math.min(mentionIndex, Math.max(0, mentions.length - 1))
@@ -334,10 +353,10 @@ export function Composer({
   // then clear the request so switching back later does not refocus.
   const focusChatId = useRoxyStore((s) => s.composerFocusChatId)
   useEffect(() => {
-    if (!focusChatId || focusChatId !== activeChatId) return
+    if (!focusChatId || focusChatId !== activeChatId || focusChatId !== chatId) return
     ref.current?.focus()
     useRoxyStore.setState({ composerFocusChatId: null })
-  }, [focusChatId, activeChatId])
+  }, [focusChatId, activeChatId, chatId])
 
   const addFiles = async (files: File[]): Promise<void> => {
     if (imageMode) return
@@ -351,7 +370,7 @@ export function Composer({
 
   // Project sessions only: known @bots in the draft. Mentions stay visual for
   // default Enter (Roxy); "Send to @…" is the explicit guest route.
-  const knownTargets = variant === 'session' ? mentionedBots(value, bots) : []
+  const knownTargets = !hosted && variant === 'session' ? mentionedBots(value, bots) : []
   const sendTarget =
     knownTargets.length === 1
       ? knownTargets[0]
@@ -369,6 +388,12 @@ export function Composer({
     const text = value.trim()
     if (submittingRef.current || (!text && images.length === 0 && contextAttachments.length === 0))
       return
+    if (hosted) {
+      // The server acknowledges admission, not completion. Keep the draft until then.
+      if (!hosted.disabled && !hosted.pending && (!images.length || allowImages))
+        await onSend(text, images.length ? images : undefined)
+      return
+    }
     if (toBotId) {
       const allowed =
         knownTargets.length === 1
@@ -522,11 +547,12 @@ export function Composer({
     ? onStop
       ? t('composer.queuePlaceholderStop')
       : t('composer.queuePlaceholder')
-    : t('composer.placeholder')
+    : (hosted?.placeholder ?? t('composer.placeholder'))
   const highlighted = value
     .split(new RegExp(`(${MENTION.source})`, MENTION.flags))
     .map((chunk, i) => {
       if (
+        hosted ||
         i % 2 === 0 ||
         !isKnownMention(
           chunk,
@@ -552,11 +578,15 @@ export function Composer({
   // button that does nothing is worse than none. Fall through to a disabled Send.
   const showStop =
     !!sending && !!onStop && !value.trim() && images.length === 0 && contextAttachments.length === 0
-  const canSend = !!value.trim() || images.length > 0 || contextAttachments.length > 0
+  const canSend =
+    !hosted?.disabled &&
+    !hosted?.pending &&
+    (!images.length || allowImages) &&
+    (!!value.trim() || images.length > 0 || contextAttachments.length > 0)
 
   return (
     <div className="composer-gutter w-full min-w-0 bg-bg px-4 pb-1.5">
-      {voice.enabled && (voice.slowPhase || voice.error || voice.fallback) && (
+      {!hosted && voice.enabled && (voice.slowPhase || voice.error || voice.fallback) && (
         <p
           role={voice.error ? 'alert' : 'status'}
           className={cn(
@@ -579,13 +609,13 @@ export function Composer({
         onDragOver={(e) => {
           if (e.dataTransfer.types.includes('Files')) {
             e.preventDefault()
-            setDragging(true)
+            if (allowImages && !hosted?.pending) setDragging(true)
           }
         }}
         onDragLeave={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false)
         }}
-        onDrop={onDrop}
+        onDrop={allowImages && !hosted?.pending ? onDrop : (event) => event.preventDefault()}
         // `sq-frame`, not `sq`: the controls row below renders popovers
         // (model, mode, effort, context, usage) that open upward, well outside
         // this box. `.sq` masks, and a mask clips descendants, so it would erase
@@ -743,9 +773,9 @@ export function Composer({
             ref={ref}
             value={value}
             rows={1}
-            readOnly={voice.holding}
-            aria-label={t('composer.placeholder')}
-            aria-autocomplete="list"
+            readOnly={hosted?.pending || voice.holding}
+            aria-label={hosted?.placeholder ?? t('composer.placeholder')}
+            aria-autocomplete={hosted ? undefined : 'list'}
             aria-controls={mentions.length ? 'bot-mentions' : undefined}
             aria-activedescendant={
               mentions.length ? `bot-mention-${mentions[selectedMention].id}` : undefined
@@ -781,7 +811,7 @@ export function Composer({
               })
             }}
             onKeyDown={onKeyDown}
-            onPaste={onPaste}
+            onPaste={allowImages && !hosted?.pending ? onPaste : undefined}
             onScroll={() => {
               syncMirrorScroll()
             }}
@@ -795,206 +825,212 @@ export function Composer({
               control, which against the row's px-2.5 puts each label's first
               glyph exactly on the textarea's px-4 text column. */}
           <div className="flex items-center gap-1 min-w-0">
-            {!imageMode && (
-              <div ref={contextMenuRef} className="relative">
-                <button
-                  type="button"
-                  onClick={() => setContextMenuOpen((o) => !o)}
-                  title={t('composer.addContext')}
-                  aria-label={t('composer.addContext')}
-                  aria-expanded={contextMenuOpen}
-                  className={cn(
-                    'press-scale flex h-6 shrink-0 items-center justify-center sq sq-md rounded-md px-1.5 text-text-muted transition-colors hover:bg-white/5 hover:text-text',
-                    contextMenuOpen && 'bg-white/10 text-text'
-                  )}
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                </button>
+            {hosted ? (
+              hosted.controls
+            ) : (
+              <>
+                {!imageMode && (
+                  <div ref={contextMenuRef} className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setContextMenuOpen((o) => !o)}
+                      title={t('composer.addContext')}
+                      aria-label={t('composer.addContext')}
+                      aria-expanded={contextMenuOpen}
+                      className={cn(
+                        'press-scale flex h-6 shrink-0 items-center justify-center sq sq-md rounded-md px-1.5 text-text-muted transition-colors hover:bg-white/5 hover:text-text',
+                        contextMenuOpen && 'bg-white/10 text-text'
+                      )}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </button>
 
-                {contextMenuOpen && (
-                  <div
-                    className="animate-pop-in absolute bottom-full left-0 z-50 mb-2 flex min-w-[220px] flex-col sq-frame sq-xl sq-fill-elevated sq-ring edge edge-strong edge-panel rounded-xl border border-border bg-elevated shadow-float p-1 text-xs"
-                    style={contextMenuAnchor}
-                  >
-                    <>
-                      {currentFile ? (
+                    {contextMenuOpen && (
+                      <div
+                        className="animate-pop-in absolute bottom-full left-0 z-50 mb-2 flex min-w-[220px] flex-col sq-frame sq-xl sq-fill-elevated sq-ring edge edge-strong edge-panel rounded-xl border border-border bg-elevated shadow-float p-1 text-xs"
+                        style={contextMenuAnchor}
+                      >
+                        <>
+                          {currentFile ? (
+                            <button
+                              type="button"
+                              disabled={isCurrentFileAttached}
+                              onClick={handleAttachCurrentFile}
+                              className={cn(
+                                'press-scale flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors',
+                                isCurrentFileAttached
+                                  ? 'opacity-50 cursor-not-allowed text-text-subtle'
+                                  : 'text-text hover:bg-white/5'
+                              )}
+                              title={t('composer.attachCurrentFile', {
+                                path: currentFile.fullPath || currentFile.path
+                              })}
+                            >
+                              <FileCode className="h-3.5 w-3.5 shrink-0 text-accent" />
+                              <div className="flex flex-col min-w-0 flex-1">
+                                <span className="truncate font-mono text-xs font-medium">
+                                  {currentFile.fullPath || currentFile.path}
+                                </span>
+                                <span className="truncate text-[10px] text-text-subtle">
+                                  {currentFile.name}
+                                  {currentFile.line ? `:${currentFile.line}` : ''}
+                                </span>
+                              </div>
+                              {isCurrentFileAttached && (
+                                <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                              )}
+                            </button>
+                          ) : (
+                            <div className="flex items-center gap-2 px-2.5 py-1.5 text-text-subtle">
+                              <FileCode className="h-3.5 w-3.5 shrink-0 opacity-40" />
+                              <span className="truncate text-[11px]">
+                                {t('composer.noCurrentFile')}
+                              </span>
+                            </div>
+                          )}
+
+                          <div className="my-1 border-t border-border/40" />
+                        </>
+
                         <button
                           type="button"
-                          disabled={isCurrentFileAttached}
-                          onClick={handleAttachCurrentFile}
-                          className={cn(
-                            'press-scale flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors',
-                            isCurrentFileAttached
-                              ? 'opacity-50 cursor-not-allowed text-text-subtle'
-                              : 'text-text hover:bg-white/5'
-                          )}
-                          title={t('composer.attachCurrentFile', {
-                            path: currentFile.fullPath || currentFile.path
-                          })}
+                          onClick={handleOpenContextPicker}
+                          className="press-scale flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-text hover:bg-white/5 transition-colors"
                         >
-                          <FileCode className="h-3.5 w-3.5 shrink-0 text-accent" />
-                          <div className="flex flex-col min-w-0 flex-1">
-                            <span className="truncate font-mono text-xs font-medium">
-                              {currentFile.fullPath || currentFile.path}
-                            </span>
-                            <span className="truncate text-[10px] text-text-subtle">
-                              {currentFile.name}
-                              {currentFile.line ? `:${currentFile.line}` : ''}
-                            </span>
-                          </div>
-                          {isCurrentFileAttached && (
-                            <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                          )}
+                          <Folder className="h-3.5 w-3.5 shrink-0 text-text-muted" />
+                          <span>{t('composer.attachFilesOrFolders')}</span>
                         </button>
-                      ) : (
-                        <div className="flex items-center gap-2 px-2.5 py-1.5 text-text-subtle">
-                          <FileCode className="h-3.5 w-3.5 shrink-0 opacity-40" />
-                          <span className="truncate text-[11px]">
-                            {t('composer.noCurrentFile')}
-                          </span>
-                        </div>
-                      )}
 
-                      <div className="my-1 border-t border-border/40" />
-                    </>
-
-                    <button
-                      type="button"
-                      onClick={handleOpenContextPicker}
-                      className="press-scale flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-text hover:bg-white/5 transition-colors"
-                    >
-                      <Folder className="h-3.5 w-3.5 shrink-0 text-text-muted" />
-                      <span>{t('composer.attachFilesOrFolders')}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setContextMenuOpen(false)
-                        fileRef.current?.click()
-                      }}
-                      className="press-scale flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-text hover:bg-white/5 transition-colors"
-                    >
-                      <ImageIcon className="h-3.5 w-3.5 shrink-0 text-text-muted" />
-                      <span>{t('composer.attachImages')}</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-            {!imageMode && !isCompact && (
-              <button
-                type="button"
-                onClick={async () => {
-                  const screen = await api.captureScreen()
-                  if (screen) {
-                    const res = await fetch(screen.dataUrl)
-                    const blob = await res.blob()
-                    const file = new File([blob], screen.name, { type: blob.type })
-                    void addFiles([file])
-                  }
-                }}
-                title={t('composer.readScreen')}
-                className="press-scale flex h-6 shrink-0 items-center justify-center sq sq-md rounded-md px-1.5 text-text-muted hover:bg-white/5 hover:text-text"
-              >
-                <Monitor className="h-3.5 w-3.5" />
-              </button>
-            )}
-            <ModelPicker />
-            {isCompact ? (
-              <div ref={overflowMenuRef} className="relative">
-                <button
-                  type="button"
-                  onClick={() => setOverflowOpen((o) => !o)}
-                  title={overflowOpen ? t('composer.showLess') : t('composer.showMore')}
-                  aria-label={overflowOpen ? t('composer.showLess') : t('composer.showMore')}
-                  aria-expanded={overflowOpen}
-                  className={cn(
-                    'press-scale flex h-6 shrink-0 items-center justify-center sq sq-md rounded-md px-1.5 text-text-muted transition-colors hover:bg-white/5 hover:text-text',
-                    overflowOpen && 'bg-white/10 text-text'
-                  )}
-                >
-                  <ChevronDown
-                    className={cn(
-                      'h-3.5 w-3.5 transition-transform duration-200',
-                      overflowOpen && 'rotate-180'
-                    )}
-                  />
-                </button>
-
-                {overflowOpen && (
-                  <div
-                    className="animate-pop-in absolute bottom-full z-50 mb-2 flex flex-col sq-frame sq-xl sq-fill-elevated sq-ring edge edge-strong edge-panel rounded-xl border border-border bg-elevated shadow-float origin-bottom-left p-1.5"
-                    style={overflowAnchor}
-                  >
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        setOverflowOpen(false)
-                        const screen = await api.captureScreen()
-                        if (screen) {
-                          const res = await fetch(screen.dataUrl)
-                          const blob = await res.blob()
-                          const file = new File([blob], screen.name, { type: blob.type })
-                          void addFiles([file])
-                        }
-                      }}
-                      className="press-scale flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-text-muted hover:bg-white/5 hover:text-text transition-colors text-left"
-                    >
-                      <Monitor className="h-3.5 w-3.5 shrink-0" />
-                      <span>{t('composer.readScreen')}</span>
-                    </button>
-
-                    {onOpenCommands && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOverflowOpen(false)
-                          onOpenCommands()
-                        }}
-                        className="press-scale flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-text-muted hover:bg-white/5 hover:text-text transition-colors text-left"
-                      >
-                        <Terminal className="h-3.5 w-3.5 shrink-0" />
-                        <span>{t('commands.commandLine')}</span>
-                      </button>
-                    )}
-
-                    <div className="my-1 border-t border-border/40" />
-
-                    {!imageMode && (
-                      <div className="flex flex-wrap items-center gap-1 p-0.5">
-                        {variant === 'session' && <AgentPicker />}
-                        {variant === 'session' && <PromptPicker />}
-                        <ThinkingPicker />
-                        {variant === 'session' && <ContextPicker />}
-                        <ContextMeter />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setContextMenuOpen(false)
+                            fileRef.current?.click()
+                          }}
+                          className="press-scale flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-text hover:bg-white/5 transition-colors"
+                        >
+                          <ImageIcon className="h-3.5 w-3.5 shrink-0 text-text-muted" />
+                          <span>{t('composer.attachImages')}</span>
+                        </button>
                       </div>
                     )}
                   </div>
                 )}
-              </div>
-            ) : !imageMode ? (
-              <>
-                {variant === 'session' && <AgentPicker />}
-                {variant === 'session' && <PromptPicker />}
-                <ThinkingPicker />
-                {variant === 'session' && <ContextPicker />}
-                <ContextMeter />
-                {onOpenCommands && (
+                {!imageMode && !isCompact && (
                   <button
                     type="button"
-                    onClick={onOpenCommands}
-                    title={t('commands.commandLine')}
-                    className="press-scale flex h-6 shrink-0 items-center justify-center sq sq-md rounded-md px-1.5 text-text-muted hover:bg-white/5 hover:text-text transition-colors"
+                    onClick={async () => {
+                      const screen = await api.captureScreen()
+                      if (screen) {
+                        const res = await fetch(screen.dataUrl)
+                        const blob = await res.blob()
+                        const file = new File([blob], screen.name, { type: blob.type })
+                        void addFiles([file])
+                      }
+                    }}
+                    title={t('composer.readScreen')}
+                    className="press-scale flex h-6 shrink-0 items-center justify-center sq sq-md rounded-md px-1.5 text-text-muted hover:bg-white/5 hover:text-text"
                   >
-                    <Terminal className="h-3.5 w-3.5" />
+                    <Monitor className="h-3.5 w-3.5" />
                   </button>
                 )}
+                <ModelPicker />
+                {isCompact ? (
+                  <div ref={overflowMenuRef} className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setOverflowOpen((o) => !o)}
+                      title={overflowOpen ? t('composer.showLess') : t('composer.showMore')}
+                      aria-label={overflowOpen ? t('composer.showLess') : t('composer.showMore')}
+                      aria-expanded={overflowOpen}
+                      className={cn(
+                        'press-scale flex h-6 shrink-0 items-center justify-center sq sq-md rounded-md px-1.5 text-text-muted transition-colors hover:bg-white/5 hover:text-text',
+                        overflowOpen && 'bg-white/10 text-text'
+                      )}
+                    >
+                      <ChevronDown
+                        className={cn(
+                          'h-3.5 w-3.5 transition-transform duration-200',
+                          overflowOpen && 'rotate-180'
+                        )}
+                      />
+                    </button>
+
+                    {overflowOpen && (
+                      <div
+                        className="animate-pop-in absolute bottom-full z-50 mb-2 flex flex-col sq-frame sq-xl sq-fill-elevated sq-ring edge edge-strong edge-panel rounded-xl border border-border bg-elevated shadow-float origin-bottom-left p-1.5"
+                        style={overflowAnchor}
+                      >
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setOverflowOpen(false)
+                            const screen = await api.captureScreen()
+                            if (screen) {
+                              const res = await fetch(screen.dataUrl)
+                              const blob = await res.blob()
+                              const file = new File([blob], screen.name, { type: blob.type })
+                              void addFiles([file])
+                            }
+                          }}
+                          className="press-scale flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-text-muted hover:bg-white/5 hover:text-text transition-colors text-left"
+                        >
+                          <Monitor className="h-3.5 w-3.5 shrink-0" />
+                          <span>{t('composer.readScreen')}</span>
+                        </button>
+
+                        {onOpenCommands && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOverflowOpen(false)
+                              onOpenCommands()
+                            }}
+                            className="press-scale flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-text-muted hover:bg-white/5 hover:text-text transition-colors text-left"
+                          >
+                            <Terminal className="h-3.5 w-3.5 shrink-0" />
+                            <span>{t('commands.commandLine')}</span>
+                          </button>
+                        )}
+
+                        <div className="my-1 border-t border-border/40" />
+
+                        {!imageMode && (
+                          <div className="flex flex-wrap items-center gap-1 p-0.5">
+                            {variant === 'session' && <AgentPicker />}
+                            {variant === 'session' && <PromptPicker />}
+                            <ThinkingPicker />
+                            {variant === 'session' && <ContextPicker />}
+                            <ContextMeter />
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ) : !imageMode ? (
+                  <>
+                    {variant === 'session' && <AgentPicker />}
+                    {variant === 'session' && <PromptPicker />}
+                    <ThinkingPicker />
+                    {variant === 'session' && <ContextPicker />}
+                    <ContextMeter />
+                    {onOpenCommands && (
+                      <button
+                        type="button"
+                        onClick={onOpenCommands}
+                        title={t('commands.commandLine')}
+                        className="press-scale flex h-6 shrink-0 items-center justify-center sq sq-md rounded-md px-1.5 text-text-muted hover:bg-white/5 hover:text-text transition-colors"
+                      >
+                        <Terminal className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </>
+                ) : null}
               </>
-            ) : null}
+            )}
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            {narreteEnabled && (
+            {!hosted && narreteEnabled && (
               <button
                 type="button"
                 aria-label={t('narrete.start')}
@@ -1052,10 +1088,10 @@ export function Composer({
                 <MousePointer2 aria-hidden className="h-4 w-4" />
               </button>
             )}
-            {voice.enabled && voice.phase === 'recording' && (
+            {!hosted && voice.enabled && voice.phase === 'recording' && (
               <VoiceMeter subscribe={voice.subscribeLevel} className="px-1 text-accent" />
             )}
-            {voice.enabled && (
+            {!hosted && voice.enabled && (
               <button
                 type="button"
                 aria-label={t(voice.phase === 'idle' ? 'voice.start' : 'voice.stop')}
@@ -1184,18 +1220,20 @@ export function Composer({
           {error}
         </p>
       )}
-      <input
-        ref={fileRef}
-        type="file"
-        accept="image/*"
-        disabled={imageMode}
-        multiple
-        className="hidden"
-        onChange={(e) => {
-          void addFiles(Array.from(e.target.files ?? []))
-          e.target.value = ''
-        }}
-      />
+      {allowImages && (
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          disabled={imageMode}
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            void addFiles(Array.from(e.target.files ?? []))
+            e.target.value = ''
+          }}
+        />
+      )}
     </div>
   )
 }

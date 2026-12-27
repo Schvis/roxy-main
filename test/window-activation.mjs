@@ -31,7 +31,7 @@ for (const platform of ['darwin', 'win32', 'linux']) {
       this.destroyed = false
       this.minimized = false
       this.calls = []
-      this.webContents = { setWindowOpenHandler() {}, on() {} }
+      this.webContents = Object.assign(new EventEmitter(), { setWindowOpenHandler() {} })
       windows.push(this)
     }
     isDestroyed() {
@@ -100,7 +100,7 @@ for (const platform of ['darwin', 'win32', 'linux']) {
   }
   new Function('require', 'process', '__dirname', code)(
     (name) => dependencies[name] ?? unused,
-    { platform, env: {} },
+    { platform, env: {}, argv: ['roxy'] },
     '/roxy/main'
   )
   ready()

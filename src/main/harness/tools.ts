@@ -1,3 +1,4 @@
+import { runAnimationTool } from '../services/animation-tools'
 import { runCheatTool, cheatTurn } from '../services/cheat'
 import { runEngineeringTool, engineeringTurn } from '../services/engineering-tools'
 /**
@@ -59,6 +60,7 @@ import { observeToolFiles, toolDiff } from './file-changes'
 
 export interface ToolContext {
   cwd: string
+  animationAllowed?: boolean
   /** The session (chat id) this turn runs in — the target of session-metadata tools. */
   sessionId?: string
   /**
@@ -218,6 +220,20 @@ async function executeTool(
         return await askUser(input, ctx)
       case 'update_plan':
         return await runSetSessionMetadata({ tasks: parsePlan(input.plan) }, ctx.sessionId)
+      case 'alpine_guide':
+      case 'alpine_preview':
+      case 'alpine_render':
+      case 'block_story_preview':
+      case 'block_story_render':
+      case 'shorts_guide':
+      case 'shorts_preview':
+      case 'shorts_render':
+      case 'animation_style':
+      case 'animation_preview':
+      case 'animation_render':
+        if (!ctx.animationAllowed || !ctx.cwd)
+          return { ok: false, output: 'Animation tools are not available in this turn.' }
+        return await runAnimationTool(name, input, ctx.cwd, ctx.signal, ctx.onChunk)
       case 'rea_tools': {
         const engineering = await engineeringTurn()
         const cheat = await cheatTurn()
@@ -985,7 +1001,8 @@ async function runEdit(
   if (count > 1) {
     return { ok: false, output: `edit: "oldString" matches ${count}× in ${p}; make it unique` }
   }
-  const after = content.replace(oldString, newString)
+  // A function replacer keeps `$&`, `$$`, ... in newString as literal text.
+  const after = content.replace(oldString, () => newString)
   await fs.writeFile(abs, after, 'utf8')
   return withDiagnostics(
     { ok: true, output: `Edited ${p}`, diff: toolDiff(p, content, after) },

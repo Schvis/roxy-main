@@ -33,6 +33,8 @@ import { cleanupToolOutputs } from './services/tool-output-store'
 import { shutdownAllLsp } from './services/lsp'
 import { shutdownAllMcp } from './services/mcp'
 import { shutdownRemote } from './services/remote'
+import { restoreTunnel, shutdownTunnel } from './services/mcp-tunnel'
+import { CHANNELS } from '../shared/ipc'
 import { shutdownCliProxy } from './services/cliproxy'
 import { initAutoUpdater } from './services/updater'
 import { initTracking, shutdownTracking } from './services/track'
@@ -56,6 +58,9 @@ import { initPortableMode } from './services/portable-mode'
 let isQuitting = false
 import { setVoiceWindow, shutdownVoice } from './services/voice'
 import { isNarreteCapturing, setNarreteWindow } from './services/narrete'
+
+const hosted = process.platform === 'linux' && process.argv.includes('--hosted')
+let primaryWindow: BrowserWindow | null = null
 
 function createWindow(): BrowserWindow {
   const isMac = process.platform === 'darwin'
@@ -81,6 +86,7 @@ function createWindow(): BrowserWindow {
     }
   })
   setMainWindow(mainWindow)
+  primaryWindow = mainWindow
   let saveWindowSizeTimer: NodeJS.Timeout | null = null
   const saveWindowSize = (): void => {
     if (mainWindow.isDestroyed()) return
@@ -100,6 +106,18 @@ function createWindow(): BrowserWindow {
       saveWindowSizeTimer = null
       saveWindowSize()
     }, 200)
+  })
+
+  restoreTunnel((state) => {
+    if (!mainWindow.isDestroyed() && !mainWindow.webContents.isCrashed())
+      mainWindow.webContents.send(CHANNELS.tunnelState, state)
+  })
+  mainWindow.webContents.on('render-process-gone', () => shutdownTunnel())
+  mainWindow.on('closed', () => {
+    if (primaryWindow === mainWindow) {
+      shutdownTunnel()
+      primaryWindow = null
+    }
   })
 
   mainWindow.on('ready-to-show', () => {
@@ -319,6 +337,19 @@ if (!gotTheLock) {
     // Open the database (runs migrations) and wire up IPC before the first window.
     getDb()
     protocol.handle('roxy-media', serveWorkspaceMedia)
+    if (hosted) {
+      // Electron handles SIGTERM on Linux and enters the will-quit path below.
+      void import('./hosting/runtime')
+        .then(async ({ startHostedRuntime }) => {
+          await startHostedRuntime()
+          startAutomation()
+        })
+        .catch((error) => {
+          console.error('Hosting startup failed', error)
+          app.exit(1)
+        })
+      return
+    }
     registerIpc()
     // Anonymous usage tracking (opt-out in Settings). Deliberately after the DB
     // and IPC are up so nothing here can delay the first window, and it owns its
@@ -356,7 +387,7 @@ if (!gotTheLock) {
 }
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin' && !repo.getSettings().overlayMode) {
+  if (!hosted && process.platform !== 'darwin' && !repo.getSettings().overlayMode) {
     app.quit()
   }
 })
@@ -373,6 +404,7 @@ app.on('before-quit', () => {
 // Wait until windows accept closing, including unsaved-editor confirmation,
 // before shutting down services. A cancelled quit must leave Roxy operational.
 app.on('will-quit', (event) => {
+  shutdownTunnel()
   event.preventDefault()
   if (shutdownStarted) return
   shutdownStarted = true

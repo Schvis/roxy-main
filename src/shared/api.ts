@@ -1,5 +1,7 @@
 import type { WorkspaceInspectorApi } from './workspace-inspector'
 import type { NarreteCaptureResult } from './narrete'
+import type { StyleCard, AnimationPage } from './animation-library'
+import type { AnimationPreferences, AnimationState } from './animation-tools'
 import type { CheatPreferences, CheatResult, CheatSource, CheatState } from './cheat'
 import type {
   EngineeringPreferences,
@@ -66,6 +68,10 @@ import type { RepoLayout } from './repos'
 import type { SessionConfigPatch } from './session-config'
 import type { ClipboardAction } from './context-menu'
 import type { ResolvedTheme, ThemeView } from './theme'
+
+export type McpTunnelState =
+  | { phase: 'off' | 'error' | 'storage-error' }
+  | { phase: 'starting' | 'reconnecting' | 'online'; url: string; persistent: boolean }
 
 /** A configured MCP server merged with its live connection status (for Settings). */
 export interface McpServerView {
@@ -1127,6 +1133,22 @@ export interface RoxyApi {
       paths?: string[]
     ): Promise<WorkspaceFileReplaceResult>
   }
+  hosting: import('./hosting').HostingApi
+  animation: {
+    installAlpine(): Promise<void>
+    installBlocks(): Promise<void>
+    demo(id: string, play: boolean): Promise<string>
+    browse(query: string, cursor: number): Promise<AnimationPage>
+    media(id: string, key: 'thumbnail' | 'preview'): Promise<string>
+    library(): Promise<StyleCard[]>
+    guide(id: string): Promise<string>
+    importLibrary(): Promise<boolean>
+    state(): Promise<AnimationState>
+    update(patch: Partial<AnimationPreferences>): Promise<void>
+    install(workshopOnly?: boolean): Promise<void>
+    cancel(): Promise<void>
+    onChanged(callback: (state: AnimationState) => void): () => void
+  }
   cheat: {
     state(): Promise<CheatState>
     update(patch: Partial<CheatPreferences>): Promise<CheatResult>
@@ -1366,6 +1388,13 @@ export interface RoxyApi {
     setEnabled(id: string, enabled: boolean): Promise<void>
   }
   catalog: CatalogApi
+  mcpTunnel: {
+    status(): Promise<McpTunnelState>
+    start(): Promise<McpTunnelState>
+    stop(): Promise<McpTunnelState>
+    copyToken(): Promise<void>
+    onState(callback: (state: McpTunnelState) => void): () => void
+  }
   mcp: {
     /** List configured MCP servers merged with their live connection status. */
     list(): Promise<McpServerView[]>
