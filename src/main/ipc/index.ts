@@ -207,6 +207,8 @@ import {
   writeToolInput,
   writeActiveSessionToolInput
 } from '../services/tool-runs'
+import { initMcpStorage } from '../services/mcp-storage'
+import { forgetMcpLogin } from '../services/mcp-oauth'
 import { mcpServerSummaries, reconnectMcpServer, disposeConnection } from '../services/mcp'
 import { setupWindowsMcp } from '../services/windows-mcp'
 import { setupScreenhand } from '../services/screenhand'
@@ -329,7 +331,8 @@ function listMcpServersWithStatus(): McpServerView[] {
       enabled: rec.enabled,
       status: live?.status ?? 'disabled',
       tools: live?.tools ?? [],
-      error: live?.error
+      error: live?.error,
+      authRequired: live?.authRequired
     }
   })
 }
@@ -370,6 +373,7 @@ function queueAddOptions(value: unknown): QueueAddOptions | undefined {
  * channel here + a matching bridge method.
  */
 export function registerIpc(): void {
+  initMcpStorage()
   const stopWallpaperUsage = startWallpaperUsage({
     directory: app.getPath('userData'),
     current: background.getBackgroundCatalogId,
@@ -974,11 +978,20 @@ export function registerIpc(): void {
   // ---- MCP servers (Phase 13) ----
   ipcMain.handle(CHANNELS.mcpList, () => listMcpServersWithStatus())
   ipcMain.handle(CHANNELS.mcpUpsert, (_e, input: UpsertMcpServerInput) => {
-    repo.upsertMcpServer(input)
+    const previous = repo.listMcpServers().find((r) => r.id === input.id.trim())
+    const saved = repo.upsertMcpServer(input)
+    if (
+      previous?.config.type === 'remote' &&
+      (saved.config.type !== 'remote' || saved.config.url !== previous.config.url)
+    ) {
+      forgetMcpLogin(saved.id)
+      void disposeConnection(saved.id)
+    }
     return listMcpServersWithStatus()
   })
   ipcMain.handle(CHANNELS.mcpRemove, async (_e, id: string) => {
     await disposeConnection(id)
+    forgetMcpLogin(id)
     repo.deleteMcpServer(id)
     return listMcpServersWithStatus()
   })
@@ -989,9 +1002,9 @@ export function registerIpc(): void {
     if (!enabled) await disposeConnection(id)
     return listMcpServersWithStatus()
   })
-  ipcMain.handle(CHANNELS.mcpReconnect, async (_e, id: string) => {
+  ipcMain.handle(CHANNELS.mcpReconnect, async (_e, id: string, login?: boolean) => {
     const rec = repo.listMcpServers().find((r) => r.id === id)
-    if (rec) await reconnectMcpServer(rec, app.getPath('home'))
+    if (rec) await reconnectMcpServer(rec, app.getPath('home'), login === true)
     return listMcpServersWithStatus()
   })
   ipcMain.handle(CHANNELS.mcpSetupWindowsMcp, async () => {

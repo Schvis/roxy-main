@@ -979,6 +979,7 @@
     "statusDisabled": "disabled",
     "editRawJson": "Edit raw JSON",
     "reconnect": "Reconnect",
+    "signIn": "Sign in",
     "namePlaceholder": "name (e.g. filesystem)",
     "namePlaceholderJson": "name (optional if in JSON)",
     "kindLocal": "local (stdio)",

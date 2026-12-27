@@ -1177,6 +1177,7 @@
     "screenhandInstalled": "Installed",
     "screenhandInstalling": "Setting up…",
     "screenhandTitle": "ScreenHand (Desktop & Browser Automation)",
+    "signIn": "Sign in",
     "statusDisabled": "已禁用",
     "statusError": "错误",
     "toolCount_one": "{{count}} 个工具",

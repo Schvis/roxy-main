@@ -84,11 +84,11 @@ export function McpServers({
       setBusy(null)
     }
   }
-  const reconnect = async (id: string): Promise<void> => {
+  const reconnect = async (id: string, login = false): Promise<void> => {
     setBusy(id)
     setListErr('')
     try {
-      setServers(await api.mcp.reconnect(id))
+      setServers(await api.mcp.reconnect(id, login))
     } catch {
       setListErr(t('catalog.actionFailed'))
     } finally {
@@ -393,11 +393,21 @@ export function McpServers({
                 size="sm"
                 variant="ghost"
                 disabled={busy !== null || !server.enabled}
-                onClick={() => void reconnect(server.id)}
-                title={t('mcp.reconnect')}
-                aria-label={t('catalog.reconnectNamed', { name: server.id })}
+                onClick={() => void reconnect(server.id, server.authRequired)}
+                title={server.authRequired ? t('mcp.signIn') : t('mcp.reconnect')}
+                aria-label={
+                  server.authRequired
+                    ? t('mcp.signIn')
+                    : t('catalog.reconnectNamed', { name: server.id })
+                }
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${busy === server.id ? 'animate-spin' : ''}`} />
+                {server.authRequired ? (
+                  t('mcp.signIn')
+                ) : (
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${busy === server.id ? 'animate-spin' : ''}`}
+                  />
+                )}
               </Button>
               <Button
                 size="sm"

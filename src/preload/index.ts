@@ -327,7 +327,7 @@ const roxy: RoxyApi = {
     upsert: (input) => ipcRenderer.invoke(CHANNELS.mcpUpsert, input),
     remove: (id) => ipcRenderer.invoke(CHANNELS.mcpRemove, id),
     setEnabled: (id, enabled) => ipcRenderer.invoke(CHANNELS.mcpSetEnabled, id, enabled),
-    reconnect: (id) => ipcRenderer.invoke(CHANNELS.mcpReconnect, id),
+    reconnect: (id, login) => ipcRenderer.invoke(CHANNELS.mcpReconnect, id, login),
     setupWindowsMcp: () => ipcRenderer.invoke(CHANNELS.mcpSetupWindowsMcp),
     setupScreenhand: () => ipcRenderer.invoke(CHANNELS.mcpSetupScreenhand)
   },

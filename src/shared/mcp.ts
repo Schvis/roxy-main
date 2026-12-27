@@ -379,6 +379,7 @@ export function renderMcpContent(content: unknown, isError: boolean | undefined)
 // ---------------------------------------------------------------------------
 
 export interface McpServerSummary {
+  authRequired?: boolean
   id: string
   status: 'connected' | 'error' | 'disabled'
   /** Unqualified tool display names exposed by the server. */

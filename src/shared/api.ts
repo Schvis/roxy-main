@@ -69,6 +69,7 @@ import type { ResolvedTheme, ThemeView } from './theme'
 
 /** A configured MCP server merged with its live connection status (for Settings). */
 export interface McpServerView {
+  authRequired?: boolean
   id: string
   config: McpServerConfig
   enabled: boolean
@@ -1375,7 +1376,7 @@ export interface RoxyApi {
     /** Enable/disable a server; disabling closes its connection. */
     setEnabled(id: string, enabled: boolean): Promise<McpServerView[]>
     /** Force a fresh connection attempt (to validate config); returns updated list. */
-    reconnect(id: string): Promise<McpServerView[]>
+    reconnect(id: string, login?: boolean): Promise<McpServerView[]>
     /** Set up and register Windows-MCP on Windows. */
     setupWindowsMcp(): Promise<{ ok: boolean; error?: string }>
     /** Set up and register ScreenHand on macOS / Windows. */

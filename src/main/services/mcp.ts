@@ -15,6 +15,7 @@
  *    smoke:shared; this file is exercised end-to-end against a mock server in
  *    smoke:app.
  */
+import { loginMcp, remoteOptions } from './mcp-oauth'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import {
   StdioClientTransport,
@@ -67,6 +68,8 @@ interface McpToolInfo {
 }
 
 interface McpConnection {
+  challenge?: Parameters<typeof loginMcp>[2]
+  login?: AbortController
   id: string
   client: Client | null
   status: 'connected' | 'error'
@@ -114,14 +117,17 @@ function makeStdioTransport(cfg: McpLocalConfig, workspaceCwd: string): Transpor
 }
 
 /** Ordered transport attempts for a record (remote tries Streamable HTTP, then SSE). */
-function transportFactories(rec: McpServerRecord, workspaceCwd: string): Array<() => Transport> {
+function transportFactories(
+  rec: McpServerRecord,
+  workspaceCwd: string,
+  init?: ReturnType<typeof remoteOptions>
+): Array<() => Transport> {
   if (rec.config.type === 'local') {
     const cfg = rec.config
     return [() => makeStdioTransport(cfg, workspaceCwd)]
   }
   const cfg = rec.config as McpRemoteConfig
   const url = new URL(cfg.url)
-  const init = cfg.headers ? { requestInit: { headers: cfg.headers } } : undefined
   return [
     () => new StreamableHTTPClientTransport(url, init),
     () => new SSEClientTransport(url, init)
@@ -141,7 +147,8 @@ function requestTimeout(rec: McpServerRecord): number {
 
 /** Connect a single server and discover its tools. Never throws → errored connection. */
 async function connectOne(rec: McpServerRecord, workspaceCwd: string): Promise<McpConnection> {
-  const attempts = transportFactories(rec, workspaceCwd)
+  const options = rec.config.type === 'remote' ? remoteOptions(rec.id, rec.config) : undefined
+  const attempts = transportFactories(rec, workspaceCwd, options)
   let lastErr: unknown
   for (const make of attempts) {
     const client = new Client(CLIENT_INFO, { capabilities: {} })
@@ -161,8 +168,17 @@ async function connectOne(rec: McpServerRecord, workspaceCwd: string): Promise<M
         /* ignore */
       }
     }
+    if (options?.challenge) break
   }
-  return { id: rec.id, client: null, status: 'error', error: errMsg(lastErr), tools: [] }
+  const challenge = options?.challenge
+  return {
+    id: rec.id,
+    client: null,
+    status: 'error',
+    challenge,
+    error: challenge ? 'HTTP 401' : errMsg(lastErr),
+    tools: []
+  }
 }
 
 /** List a server's tools (following `nextCursor` pagination), namespaced + deduped. */
@@ -331,6 +347,7 @@ export function mcpServerSummaries(ids?: Set<string>): McpServerSummary[] {
       id: conn.id,
       status: conn.status,
       tools: conn.tools.map((t) => t.toolName),
+      authRequired: !!conn.challenge,
       error: conn.error
     })
   }
@@ -345,8 +362,34 @@ export function mcpInstructions(ids?: Set<string>): string | undefined {
 /** Force a fresh connection attempt for one server (used by the UI's reconnect). */
 export async function reconnectMcpServer(
   rec: McpServerRecord,
-  workspaceCwd: string
+  workspaceCwd: string,
+  login = false
 ): Promise<McpServerSummary> {
+  const current = connections.get(rec.id)
+  if (
+    login &&
+    current?.challenge &&
+    rec.enabled &&
+    !mcpDisabled() &&
+    rec.config.type === 'remote'
+  ) {
+    const controller = new AbortController()
+    current.login?.abort()
+    current.login = controller
+    try {
+      const { shell } = await import('electron')
+      await loginMcp(
+        rec.id,
+        rec.config.url,
+        current.challenge,
+        AbortSignal.any([controller.signal, AbortSignal.timeout(180000)]),
+        (url) => shell.openExternal(url)
+      )
+    } catch (e) {
+      if (!controller.signal.aborted) current.error = errMsg(e)
+      return { id: rec.id, status: 'error', tools: [], authRequired: true, error: current.error }
+    }
+  }
   await disposeConnection(rec.id)
   if (!rec.enabled || mcpDisabled()) {
     return { id: rec.id, status: 'disabled', tools: [] }
@@ -356,6 +399,7 @@ export async function reconnectMcpServer(
     id: conn.id,
     status: conn.status,
     tools: conn.tools.map((t) => t.toolName),
+    authRequired: !!conn.challenge,
     error: conn.error
   }
 }
@@ -364,6 +408,7 @@ export async function reconnectMcpServer(
 export async function disposeConnection(id: string): Promise<void> {
   connecting.delete(id)
   const conn = connections.get(id)
+  conn?.login?.abort()
   connections.delete(id)
   for (const [key, info] of toolIndex) if (info.serverId === id) toolIndex.delete(key)
   if (conn?.client) {
