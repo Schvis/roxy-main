@@ -59,7 +59,7 @@ const commands = []
 const owner = { isDestroyed: () => false }
 let selectFolder = async () => ({ canceled: true, filePaths: [] })
 let pickerCalls = 0
-let wiresharkMajor = 4
+const wiresharkMajor = { tshark: 4, capinfos: 4 }
 let downloadBody = Buffer.from('bad')
 const originalFetch = globalThis.fetch
 const put = async (path, text = '') => {
@@ -67,7 +67,10 @@ const put = async (path, text = '') => {
   await writeFile(path, text)
 }
 for (const { id, version } of shared.ENGINEERING_TOOLS) {
-  await put(join(directory, 'engineering-tools', id, 'verified'), version)
+  await put(
+    join(directory, 'engineering-tools', id, 'verified'),
+    id === 'wireshark' ? '4.x' : version
+  )
   const asset = downloads.engineeringDownload(id)
   if (asset) await put(join(directory, 'engineering-tools', id, asset.directory, asset.executable))
 }
@@ -126,7 +129,7 @@ globalThis.__engineeringMocks = {
       setTimeout(() => {
         const tool = basename(command, '.exe')
         const banner = ['tshark', 'capinfos'].includes(tool)
-          ? `${tool} (Wireshark) ${tool === 'capinfos' ? wiresharkMajor : 4}.6.0`
+          ? `${tool} (Wireshark) ${wiresharkMajor[tool]}.6.0`
           : args.includes('--list-modules')
             ? 'jdk.compiler@21'
             : 'v24.18.0'
@@ -284,6 +287,7 @@ try {
     await put(join(process.env.ProgramFiles, 'Wireshark/tshark.exe'))
     await put(join(process.env.ProgramFiles, 'Wireshark/capinfos.exe'))
     try {
+      assert((await invoke('state')).installed.includes('wireshark'), 'Recognize legacy marker')
       // Install-all rescans missing payloads and only enables after success.
       await rm(join(directory, 'engineering-tools/jadx'), { recursive: true, force: true })
       downloadBody = Buffer.from('bad')
@@ -331,10 +335,13 @@ try {
     assert.equal(commands.length, commandsBeforeSelection, 'Missing capinfos prevents execution')
     await put(join(selection, `capinfos${suffix}`))
     for (const name of ['tshark', 'capinfos']) await chmod(join(selection, name + suffix), 0o755)
-    wiresharkMajor = 5
+    wiresharkMajor.tshark = 3
+    assert.equal((await invoke('selectWireshark')).error, 'invalidWireshark')
+    wiresharkMajor.tshark = 4
+    wiresharkMajor.capinfos = 6
     assert.equal((await invoke('selectWireshark')).error, 'invalidWireshark')
     assert.deepEqual(JSON.parse(await readFile(prefsFile)), failed.preferences)
-    wiresharkMajor = 4
+    wiresharkMajor.capinfos = 4
 
     const closedBeforeSelection = closes
     const selected = await realpath(selection)
@@ -343,8 +350,15 @@ try {
       ['--version']
     ])
     assert((await invoke('selectWireshark')).ok)
-    assert.equal(closes, closedBeforeSelection + 1)
-    assert.deepEqual(commands.slice(commandsBeforeSelection), [...probes, ...probes])
+    wiresharkMajor.tshark = wiresharkMajor.capinfos = 5
+    assert((await invoke('selectWireshark')).ok)
+    assert.equal(closes, closedBeforeSelection + 2)
+    assert.deepEqual(commands.slice(commandsBeforeSelection), [
+      probes[0],
+      ...probes,
+      ...probes,
+      ...probes
+    ])
     assert.equal((await invoke('state')).error, null)
     assert.deepEqual((await invoke('state')).preferences, {
       ...failed.preferences,

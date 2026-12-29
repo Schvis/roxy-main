@@ -72,13 +72,15 @@ external instrumented process/device was restored; it is not a security sandbox.
 - Android Platform-Tools 37.0.1: x64 hosts. USB authorization is still manual.
 - Frida native Node binding 17.23.2. Only its explicitly selected native-install
   script runs. Device-side Frida servers are **not** silently installed.
-- Wireshark/TShark 4.x via winget or apt/polkit, with system-install and
+- Wireshark/TShark 4.x or 5.x via winget or apt/polkit, with system-install and
   package-terms consent disclosed beside the action and enforced in main. Saved captures only. Summaries support
   Windows/Linux; field extraction is Linux-only. macOS is not offered because the
   released owned-process pcap adapter refuses it.
   If the package install fails, choose **Use Existing Wireshark Installation**
-  and select a trusted folder containing TShark and capinfos from Wireshark 4.x.
+  and select a trusted folder containing TShark and capinfos from Wireshark 4.x or 5.x.
   Roxy verifies and remembers the folder. Npcap is not required for saved captures.
+  The private REA worker backports the 5.x version checks without changing the
+  installed REA package or its capture resource limits.
 - Linux requires a procps-compatible `ps`; package-manager integration currently
   requires apt and polkit. ARM/macOS support is family-dependent and shown in UI.
 - Commercial Hopper/IDA/JEB, firmware toolchains, sigrok, WABT, debugger engines,

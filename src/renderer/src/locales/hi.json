@@ -720,7 +720,7 @@
       "permission": "जारी रखने से पहले सिस्टम-पैकेज इंस्टॉलेशन को स्वीकृत करें।",
       "runtime": "नेटिव REA रनटाइम या कैटलॉग लोड नहीं किया जा सका। इंस्टॉलेशन जांचें और पुनः प्रयास करें।",
       "unsupported": "इस ऑपरेटिंग सिस्टम या आर्किटेक्चर पर स्वचालित इंस्टॉलेशन समर्थित नहीं है।",
-      "invalidWireshark": "The selected folder must contain working Wireshark 4.x versions of TShark and capinfos. Choose another folder or reinstall Wireshark."
+      "invalidWireshark": "Roxy needs working TShark and capinfos from Wireshark 4.x or 5.x. Choose another folder or reinstall Wireshark."
     },
     "ghidraWindows": "REA का Windows Ghidra समर्थन प्रायोगिक और केवल-पठन है।",
     "groupToggle": "{{name}} उपकरण सक्षम करें",
@@ -751,7 +751,7 @@
     "unsupported": "इस प्लेटफ़ॉर्म पर असमर्थित",
     "vendor": "{{name}} दस्तावेज़ और लाइसेंस खोलें",
     "useExistingWireshark": "Use Existing Wireshark Installation",
-    "existingWiresharkHelp": "Choose the folder containing TShark and capinfos from a Wireshark 4.x installation you trust. Npcap is not needed to analyze saved captures."
+    "existingWiresharkHelp": "Choose a trusted Wireshark 4.x or 5.x installation folder containing TShark and capinfos. Npcap is not needed to analyze saved captures."
   },
   "hosting": {
     "addSubscription": "Add subscriptions",

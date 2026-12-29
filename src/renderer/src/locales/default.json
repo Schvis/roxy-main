@@ -442,7 +442,7 @@
     "installNotice": "Installing the toolkit or Wireshark also authorizes the system package manager to install Wireshark/TShark and accept its package terms. Administrator approval may still be required. Review vendor licenses in Detailed View.",
     "downloadInstall": "Download and Install",
     "useExistingWireshark": "Use Existing Wireshark Installation",
-    "existingWiresharkHelp": "Choose the folder containing TShark and capinfos from a Wireshark 4.x installation you trust. Npcap is not needed to analyze saved captures.",
+    "existingWiresharkHelp": "Choose a trusted Wireshark 4.x or 5.x installation folder containing TShark and capinfos. Npcap is not needed to analyze saved captures.",
     "install": "Install",
     "refresh": "Refresh Status",
     "progress": "{{name}}: {{phase}}",
@@ -491,7 +491,7 @@
       "cancelled": "Installation was cancelled. Completed dependency installs are retained, and tool switches are unchanged.",
       "manager": "The required system package manager is unavailable. Install Wireshark/TShark and capinfos, then retry.",
       "permission": "Approve the system-package installation before continuing.",
-      "invalidWireshark": "The selected folder must contain working Wireshark 4.x versions of TShark and capinfos. Choose another folder or reinstall Wireshark."
+      "invalidWireshark": "Roxy needs working TShark and capinfos from Wireshark 4.x or 5.x. Choose another folder or reinstall Wireshark."
     }
   },
   "narrete": {

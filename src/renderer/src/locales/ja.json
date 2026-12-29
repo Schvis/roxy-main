@@ -720,7 +720,7 @@
       "permission": "続行する前に、システムパッケージのインストールを承認してください。",
       "runtime": "ネイティブREAランタイムまたはカタログをロードできませんでした。インストールを確認して再試行してください。",
       "unsupported": "このオペレーティングシステムまたはアーキテクチャでは、自動インストールはサポートされていません。",
-      "invalidWireshark": "The selected folder must contain working Wireshark 4.x versions of TShark and capinfos. Choose another folder or reinstall Wireshark."
+      "invalidWireshark": "Roxy needs working TShark and capinfos from Wireshark 4.x or 5.x. Choose another folder or reinstall Wireshark."
     },
     "ghidraWindows": "REAのWindows Ghidraサポートは実験的で読み取り専用です。",
     "groupToggle": "{{name}}ツールを有効にする",
@@ -751,7 +751,7 @@
     "unsupported": "このプラットフォームではサポートされていません",
     "vendor": "{{name}}のドキュメントとライセンスを開く",
     "useExistingWireshark": "Use Existing Wireshark Installation",
-    "existingWiresharkHelp": "Choose the folder containing TShark and capinfos from a Wireshark 4.x installation you trust. Npcap is not needed to analyze saved captures."
+    "existingWiresharkHelp": "Choose a trusted Wireshark 4.x or 5.x installation folder containing TShark and capinfos. Npcap is not needed to analyze saved captures."
   },
   "hosting": {
     "addSubscription": "Add subscriptions",

@@ -5,8 +5,9 @@
  */
 import { pathToFileURL } from 'node:url'
 import { join } from 'node:path'
+import { realpathSync } from 'node:fs'
 import childProcess from 'node:child_process'
-import { syncBuiltinESMExports } from 'node:module'
+import { registerHooks, syncBuiltinESMExports } from 'node:module'
 
 // REA POSIX providers create detached groups. Retain live launch ownership so
 // forced parent shutdown can terminate them before the worker disappears.
@@ -27,8 +28,41 @@ childProcess.spawn = function (...args) {
 }
 syncBuiltinESMExports()
 
-const packageRoot = process.argv[2]
-const load = (path) => import(pathToFileURL(join(packageRoot, 'dist', path)).href)
+const dist = realpathSync(join(process.argv[2], 'dist'))
+const moduleURL = (path) => pathToFileURL(join(dist, path)).href
+const load = (path) => import(moduleURL(path))
+
+// Backport Wireshark 5 support to the pinned REA worker without mutating its installation.
+// Keep the banner and process checks; only widen the two provider version gates.
+const pcapBackport = new Map([
+  [moduleURL('pcap/PcapConfiguration.js'), ['parsed[1] !== "4"', '!/^[45]$/u.test(parsed[1])']],
+  [
+    moduleURL('captures/TsharkCaptureProvider.js'),
+    [String.raw`\(Wireshark\) 4\.`, String.raw`\(Wireshark\) [45]\.`]
+  ],
+  [moduleURL('contracts/captures/captureToolContracts.js'), null],
+  [moduleURL('application/CapabilityInventory.js'), null]
+])
+registerHooks({
+  load(url, context, nextLoad) {
+    const result = nextLoad(url, context)
+    if (!pcapBackport.has(url)) return result
+    const gate = pcapBackport.get(url)
+    let source = Buffer.from(result.source).toString('utf8')
+    if (gate) {
+      if (source.indexOf(gate[0]) < 0 || source.indexOf(gate[0]) !== source.lastIndexOf(gate[0]))
+        throw new Error('Unexpected REA capture provider version gate')
+      source = source.replace(gate[0], gate[1])
+    }
+    return {
+      ...result,
+      source: source
+        .replace(/(Wireshark|TShark) 4\.x/g, '$1 4.x or 5.x')
+        .replace('tshark@4', 'tshark@4-5')
+    }
+  }
+})
+
 const { TOOL_CONTRACTS } = await load('contracts/toolContracts.js')
 const { advertisedInputJsonSchema } = await load('contracts/toolSchemaMetadata.js')
 const contracts = new Map(TOOL_CONTRACTS.map((contract) => [contract.name, contract]))

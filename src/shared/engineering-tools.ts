@@ -19,7 +19,7 @@ export const ENGINEERING_TOOLS = [
     url: 'https://developer.android.com/tools/releases/platform-tools'
   },
   { id: 'frida', name: 'Frida', version: '17.23.2', url: 'https://frida.re' },
-  { id: 'wireshark', name: 'Wireshark', version: '4.x', url: 'https://www.wireshark.org' }
+  { id: 'wireshark', name: 'Wireshark', version: '4.x / 5.x', url: 'https://www.wireshark.org' }
 ] as const
 export type EngineeringToolId = (typeof ENGINEERING_TOOLS)[number]['id']
 

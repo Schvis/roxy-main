@@ -44,6 +44,7 @@ const binary = (id: string): string => {
 }
 const node = (): string => binary('node')
 const rea = (): string => join(directory('rea'), 'node_modules/rea-agents/scripts/rea.mjs')
+const WIRESHARK_INSTALL_MARKER = '4.x' // Preserve existing installs; this is not a version check.
 let job: EngineeringState['job'] = null
 let batch: EngineeringState['batch'] = null
 let stopBatch = false
@@ -231,7 +232,7 @@ async function scan(): Promise<void> {
         if (
           hasWireshark() &&
           (preferences.wiresharkFolder ||
-            (await readFile(join(directory(id), 'verified'), 'utf8')) === version)
+            (await readFile(join(directory(id), 'verified'), 'utf8')) === WIRESHARK_INSTALL_MARKER)
         )
           found.push(id)
         continue
@@ -673,12 +674,15 @@ async function performInstall(
         )
       }
     }
+    if (id === 'wireshark') await verifyWireshark()
     if (id !== 'rea' && !(id === 'wireshark' && preferences.wiresharkFolder)) {
       controller.signal.throwIfAborted()
       await mkdir(directory(id), { recursive: true })
       await writeFile(
         join(directory(id), 'verified'),
-        ENGINEERING_TOOLS.find((t) => t.id === id)!.version
+        id === 'wireshark'
+          ? WIRESHARK_INSTALL_MARKER
+          : ENGINEERING_TOOLS.find((t) => t.id === id)!.version
       )
     }
     await scan()
@@ -690,11 +694,6 @@ async function performInstall(
         await rm(join(directory(id), 'verified'), { force: true })
         throw e
       }
-    }
-    if (id === 'wireshark') {
-      const { tshark, capinfos } = wiresharkCommands()
-      await run(tshark, ['--version'])
-      await run(capinfos, ['--version'])
     }
     wiresharkStep = false
     controller.signal.throwIfAborted()
@@ -725,6 +724,18 @@ async function performInstall(
     job = null
     await scan()
     publish()
+  }
+}
+async function verifyWireshark(folder?: string): Promise<void> {
+  for (const [tool, command] of Object.entries(wiresharkCommands(folder))) {
+    const banner = (await run(command, ['--version'], app.getPath('userData'), 10_000))
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find(Boolean)
+    if (
+      !new RegExp(`^${tool} \\(Wireshark\\) [45]\\.\\d+\\.\\d+(?:[ .(]|$)`, 'i').test(banner ?? '')
+    )
+      throw 'invalidWireshark'
   }
 }
 export function registerEngineeringIpc(): void {
@@ -771,14 +782,7 @@ export function registerEngineeringIpc(): void {
           if (!isAbsolute(path)) throw 'invalidWireshark'
           folder = realpathSync.native(path)
           if (!hasWireshark(folder)) throw 'invalidWireshark'
-          for (const [tool, command] of Object.entries(wiresharkCommands(folder))) {
-            const banner = (await run(command, ['--version'], app.getPath('userData'), 10_000))
-              .split(/\r?\n/)
-              .map((line) => line.trim())
-              .find(Boolean)
-            if (!new RegExp(`^${tool} \\(Wireshark\\) 4\\.\\d+\\.\\d+`, 'i').test(banner ?? ''))
-              throw 'invalidWireshark'
-          }
+          await verifyWireshark(folder)
         } catch {
           return { ok: false, error: validation.signal.aborted ? 'cancelled' : 'invalidWireshark' }
         }

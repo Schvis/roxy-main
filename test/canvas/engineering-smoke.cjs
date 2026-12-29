@@ -193,7 +193,7 @@ app
     await click(recovery)
     assert(
       await evaluate(
-        `return document.querySelector('[role="alert"]').textContent.includes('working Wireshark 4.x')`
+        `return document.querySelector('[role="alert"]').textContent.includes('Wireshark 4.x or 5.x')`
       )
     )
     await click('[data-engineering-detail] > summary')

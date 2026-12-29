@@ -720,7 +720,7 @@
       "permission": "Approuvez l'installation du paquet système avant de continuer.",
       "runtime": "Le runtime ou le catalogue REA natif n'a pas pu être chargé. Vérifiez l'installation et réessayez.",
       "unsupported": "L'installation automatique n'est pas prise en charge sur ce système d'exploitation ou cette architecture.",
-      "invalidWireshark": "The selected folder must contain working Wireshark 4.x versions of TShark and capinfos. Choose another folder or reinstall Wireshark."
+      "invalidWireshark": "Roxy needs working TShark and capinfos from Wireshark 4.x or 5.x. Choose another folder or reinstall Wireshark."
     },
     "ghidraWindows": "Le support de Ghidra pour Windows par REA est expérimental et en lecture seule.",
     "groupToggle": "Activer les outils {{name}}",
@@ -751,7 +751,7 @@
     "unsupported": "Non pris en charge sur cette plateforme",
     "vendor": "Ouvrir la documentation et la licence de {{name}}",
     "useExistingWireshark": "Use Existing Wireshark Installation",
-    "existingWiresharkHelp": "Choose the folder containing TShark and capinfos from a Wireshark 4.x installation you trust. Npcap is not needed to analyze saved captures."
+    "existingWiresharkHelp": "Choose a trusted Wireshark 4.x or 5.x installation folder containing TShark and capinfos. Npcap is not needed to analyze saved captures."
   },
   "hosting": {
     "addSubscription": "Add subscriptions",

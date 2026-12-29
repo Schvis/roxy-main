@@ -24,12 +24,12 @@ await build({
 const shared = require(resolve('test/.out/engineering-shared.cjs'))
 const temp = await mkdtemp(join(tmpdir(), 'roxy-rea-native-live-'))
 const children = []
-function worker() {
+function worker(overrides = {}) {
   const child = fork(resolve('resources/engineering-worker.mjs'), [packageRoot], {
     execPath: node,
     execArgv: [],
     silent: true,
-    env: { ...process.env, ROXY_REA_GHIDRA: '0' }
+    env: { ...process.env, ROXY_REA_GHIDRA: '0', ...overrides }
   })
   children.push(child)
   child.stdout.resume()
@@ -70,6 +70,10 @@ try {
     catalog.find(({ function: f }) => f.name === 'rea_open_binary').function.description,
     /rea_close_binary/
   )
+  assert.match(
+    catalog.find(({ function: f }) => f.name === 'rea_inspect_packet_fields').function.description,
+    /TShark 4\.x or 5\.x/
+  )
   await assert.rejects(
     first.call('open_binary', { path: 'secret', provider_id: 5 }),
     /pinned REA contract/
@@ -93,6 +97,50 @@ try {
   assert((await second.call('inspect_artifact', {})).isError)
   assert(!(await first.call('close_binary', {})).isError)
   assert((await first.call('inspect_artifact', {})).isError)
+  if (process.env.REA_WIRESHARK_DIR) {
+    // One synthetic IPv4/UDP packet between documentation-only addresses.
+    const capture = join(temp, 'fixture.pcap')
+    await writeFile(
+      capture,
+      Buffer.from(
+        [
+          'd4c3b2a1020004000000000000000000ffff000001000000', // pcap global header
+          '00000065000000002a0000002a000000', // packet header
+          '00112233445566778899aabb08004500001c0000000040110000c0000201c6336402', // Ethernet and IP
+          '3039270f00080000' // UDP
+        ].join(''),
+        'hex'
+      )
+    )
+    const suffix = process.platform === 'win32' ? '.exe' : ''
+    const pcap = worker({
+      ROXY_REA_GROUPS: 'wireshark',
+      REA_TSHARK_COMMAND: resolve(process.env.REA_WIRESHARK_DIR, `tshark${suffix}`),
+      REA_CAPINFOS_COMMAND: resolve(process.env.REA_WIRESHARK_DIR, `capinfos${suffix}`)
+    })
+    await pcap.ready
+    const client = await pcap.call('inspect_pcap_client', {})
+    assert(!client.isError, JSON.stringify(client))
+    const versions = client.structuredContent.normalized_result.client
+    assert.match(versions.tshark_version, /^TShark \(Wireshark\) [45]\./i)
+    assert.match(versions.capinfos_version, /^Capinfos \(Wireshark\) [45]\./i)
+    const saved = await pcap.call('inspect_pcap_capture', { path: capture })
+    assert(!saved.isError, JSON.stringify(saved))
+    assert.equal(saved.structuredContent.normalized_result.packet_count, 1)
+    if (process.platform === 'linux') {
+      const fields = await pcap.call('inspect_packet_fields', { query: 'udp' })
+      assert(!fields.isError, JSON.stringify(fields))
+      const packets = await pcap.call('inspect_packet_capture', {
+        path: capture,
+        fields: ['udp.dstport']
+      })
+      assert(!packets.isError, JSON.stringify(packets))
+      assert.deepEqual(packets.structuredContent.normalized_result.packets[0]['udp.dstport'], [
+        '9999'
+      ])
+    }
+    console.log(`WIRESHARK LIVE OK: ${versions.tshark_version} and ${versions.capinfos_version}`)
+  }
   // Exercise Roxy's actual manager as well as its worker. No app settings change.
   globalThis.__engineeringApp = { isPackaged: false, getAppPath: () => resolve('.') }
   await build({
