@@ -1,9 +1,9 @@
 import { EventEmitter } from 'node:events'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
+import { chmod, mkdtemp, mkdir, realpath, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import { createHash } from 'node:crypto'
 const require = createRequire(import.meta.url)
@@ -55,6 +55,11 @@ process.env.ROXY_SKILLS = '0'
 let catalogs = 0
 let executions = []
 let closes = 0
+const commands = []
+const owner = { isDestroyed: () => false }
+let selectFolder = async () => ({ canceled: true, filePaths: [] })
+let pickerCalls = 0
+let wiresharkMajor = 4
 let downloadBody = Buffer.from('bad')
 const originalFetch = globalThis.fetch
 const put = async (path, text = '') => {
@@ -85,7 +90,15 @@ globalThis.__engineeringMocks = {
     app: { getPath: () => directory },
     BrowserWindow: {
       getAllWindows: () => [],
-      fromWebContents: (contents) => (contents === sender ? {} : null)
+      fromWebContents: (contents) => (contents === sender ? owner : null)
+    },
+    dialog: {
+      showOpenDialog: (parent, options) => {
+        pickerCalls++
+        assert.equal(parent, owner)
+        assert.deepEqual(options.properties, ['openDirectory'])
+        return selectFolder()
+      }
     },
     ipcMain: { handle: (name, callback) => handlers.set(name, callback) }
   },
@@ -103,16 +116,23 @@ globalThis.__engineeringMocks = {
     }
   },
   processes: {
-    spawn: (_command, args) => {
+    spawn: (command, args) => {
+      commands.push([command, args])
       const child = new EventEmitter()
       child.stdout = new EventEmitter()
       child.stderr = new EventEmitter()
       child.exitCode = null
       child.kill = () => {}
       setTimeout(() => {
-        child.stdout.emit('data', args.includes('--list-modules') ? 'jdk.compiler@21' : 'v24.18.0')
-        child.exitCode = 0
-        child.emit('exit', 0)
+        const tool = basename(command, '.exe')
+        const banner = ['tshark', 'capinfos'].includes(tool)
+          ? `${tool} (Wireshark) ${tool === 'capinfos' ? wiresharkMajor : 4}.6.0`
+          : args.includes('--list-modules')
+            ? 'jdk.compiler@21'
+            : 'v24.18.0'
+        child.stdout.emit('data', banner)
+        child.exitCode = tool === 'winget' || tool === 'pkexec' ? 2316632070 : 0
+        child.emit('close', child.exitCode)
       }, 0)
       return child
     }
@@ -152,7 +172,8 @@ await build({
   ]
 })
 try {
-  const service = require(resolve('test/.out/engineering-service.cjs'))
+  const servicePath = resolve('test/.out/engineering-service.cjs')
+  const service = require(servicePath)
   service.registerEngineeringIpc()
   const invoke = (name, ...args) => handlers.get('engineering:' + name)(trusted, ...args)
   assert.equal((await invoke('state')).preferences.enabled, false)
@@ -280,6 +301,89 @@ try {
       if (previousProgramFiles === undefined) delete process.env.ProgramFiles
       else process.env.ProgramFiles = previousProgramFiles
     }
+  }
+  if (process.platform !== 'darwin') {
+    const prefsFile = join(directory, 'engineering-tools/preferences.json')
+    const marker = join(directory, 'engineering-tools/wireshark/verified')
+    await rm(marker, { force: true })
+    const setup = await invoke('installAll', true)
+    assert.equal(setup.ok, false)
+    const failed = await invoke('state')
+    assert.equal(failed.error.tool, 'wireshark')
+    assert.equal(failed.installed.includes('wireshark'), false)
+    assert.equal(failed.preferences.enabled, false)
+    assert.equal((await invoke('update', { wiresharkFolder: directory })).error, 'invalid')
+    assert.equal(
+      (await handlers.get('engineering:selectWireshark')({ sender, senderFrame: {} })).error,
+      'permission'
+    )
+    assert.equal(pickerCalls, 0)
+    assert.equal((await invoke('selectWireshark')).error, 'cancelled')
+    assert.deepEqual((await invoke('state')).error, failed.error)
+
+    const selection = join(directory, 'Wireshark Custom Install')
+    const suffix = process.platform === 'win32' ? '.exe' : ''
+    const select = () => ({ canceled: false, filePaths: [selection] })
+    selectFolder = async () => select()
+    const commandsBeforeSelection = commands.length
+    await put(join(selection, `tshark${suffix}`))
+    assert.equal((await invoke('selectWireshark')).error, 'invalidWireshark')
+    assert.equal(commands.length, commandsBeforeSelection, 'Missing capinfos prevents execution')
+    await put(join(selection, `capinfos${suffix}`))
+    for (const name of ['tshark', 'capinfos']) await chmod(join(selection, name + suffix), 0o755)
+    wiresharkMajor = 5
+    assert.equal((await invoke('selectWireshark')).error, 'invalidWireshark')
+    assert.deepEqual(JSON.parse(await readFile(prefsFile)), failed.preferences)
+    wiresharkMajor = 4
+
+    const closedBeforeSelection = closes
+    const selected = await realpath(selection)
+    const probes = ['tshark', 'capinfos'].map((name) => [
+      join(selected, name + suffix),
+      ['--version']
+    ])
+    assert((await invoke('selectWireshark')).ok)
+    assert.equal(closes, closedBeforeSelection + 1)
+    assert.deepEqual(commands.slice(commandsBeforeSelection), [...probes, ...probes])
+    assert.equal((await invoke('state')).error, null)
+    assert.deepEqual((await invoke('state')).preferences, {
+      ...failed.preferences,
+      wiresharkFolder: selected
+    })
+    await assert.rejects(readFile(marker), { code: 'ENOENT' })
+
+    delete require.cache[require.resolve(servicePath)]
+    const restarted = require(servicePath)
+    restarted.registerEngineeringIpc()
+    assert((await invoke('state')).installed.includes('wireshark'))
+    const commandsBeforeBulkRetry = commands.length
+    assert((await invoke('installAll', false)).ok)
+    assert.equal(commands.length, commandsBeforeBulkRetry)
+    assert.equal((await invoke('state')).preferences.wiresharkFolder, selected)
+    assert((await restarted.runEngineeringTool('rea_inspect_pcap_client', {}, 'one', directory)).ok)
+    const runtimeEnv = executions.at(-1)[4]
+    assert.equal(runtimeEnv.REA_TSHARK_COMMAND, probes[0][0])
+    assert.equal(runtimeEnv.REA_CAPINFOS_COMMAND, probes[1][0])
+    await rm(probes[1][0])
+    assert.equal(
+      (await restarted.runEngineeringTool('rea_inspect_pcap_client', {}, 'one', directory)).ok,
+      false
+    )
+    assert.equal((await invoke('state')).installed.includes('wireshark'), false)
+
+    let finishPicker
+    selectFolder = () =>
+      new Promise((resolve) => {
+        finishPicker = resolve
+      })
+    const pendingPicker = invoke('selectWireshark')
+    while (!finishPicker) await new Promise((resolve) => setTimeout(resolve, 1))
+    await restarted.resetEngineeringTools()
+    finishPicker(select())
+    assert.equal((await pendingPicker).error, 'cancelled')
+    assert.deepEqual((await invoke('state')).preferences, off)
+    await readFile(probes[0][0])
+    service.registerEngineeringIpc()
   }
   await rm(join(directory, 'engineering-tools/jadx'), { recursive: true, force: true })
   await invoke('state')

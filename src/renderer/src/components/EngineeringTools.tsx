@@ -47,14 +47,18 @@ export function EngineeringTools({ active = true }: { active?: boolean }): JSX.E
       off()
     }
   }, [active])
-  const perform = async (operation: () => Promise<EngineeringResult>): Promise<void> => {
+  const perform = async (
+    operation: () => Promise<EngineeringResult>,
+    ignoreCancellation = false
+  ): Promise<void> => {
     if (busy) return
     setBusy(true)
     setIssue(null)
     try {
       const result = await operation()
-      if (!result.ok) setIssue(result.error)
       setState(await api.engineering.state())
+      if (!result.ok && !(ignoreCancellation && result.error === 'cancelled'))
+        setIssue(result.error)
     } catch {
       setIssue('runtime')
     } finally {
@@ -95,6 +99,18 @@ export function EngineeringTools({ active = true }: { active?: boolean }): JSX.E
     })
   const needsSystem =
     !state.unsupported.includes('wireshark') && !state.installed.includes('wireshark')
+  const recoverWireshark =
+    state.error?.tool === 'wireshark' && !state.unsupported.includes('wireshark')
+  const selectWireshark = (
+    <Button
+      size="sm"
+      variant="secondary"
+      disabled={working}
+      onClick={() => void perform(() => api.engineering.selectWireshark(), true)}
+    >
+      {t('engineering.useExistingWireshark')}
+    </Button>
+  )
   const progress = state.job?.total
     ? Math.min(100, Math.floor((state.job.received / state.job.total) * 100))
     : undefined
@@ -187,10 +203,16 @@ export function EngineeringTools({ active = true }: { active?: boolean }): JSX.E
       {error && (
         <div role="alert" className="space-y-2 text-xs text-danger">
           <p>{t(`engineering.errors.${error}`)}</p>
-          {!issue && state.error?.detail && (
+          {(!issue || issue === state.error?.code) && state.error?.detail && (
             <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words text-[11px]">
               {state.error.detail}
             </pre>
+          )}
+          {recoverWireshark && (
+            <div className="space-y-2 text-text-muted">
+              <p>{t('engineering.existingWiresharkHelp')}</p>
+              {selectWireshark}
+            </div>
           )}
         </div>
       )}
@@ -277,6 +299,18 @@ export function EngineeringTools({ active = true }: { active?: boolean }): JSX.E
               <p className="text-[11px] leading-relaxed text-text-subtle">
                 {t(`engineering.dependencies.${tool.id}`)}
               </p>
+              {tool.id === 'wireshark' &&
+                !unsupported &&
+                !recoverWireshark &&
+                (!installed || p.wiresharkFolder) && (
+                  <div className="space-y-2 text-xs text-text-muted">
+                    <p>{t('engineering.existingWiresharkHelp')}</p>
+                    {issue === 'invalidWireshark' && (
+                      <p className="text-danger">{t('engineering.errors.invalidWireshark')}</p>
+                    )}
+                    {selectWireshark}
+                  </div>
+                )}
               {tool.id === 'ghidra' && state.platform === 'win32' && (
                 <p className="text-xs text-warning">{t('engineering.ghidraWindows')}</p>
               )}

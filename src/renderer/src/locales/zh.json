@@ -719,7 +719,8 @@
       "manager": "所需的系统包管理器不可用。请安装 Wireshark/TShark 和 capinfos，然后重试。",
       "permission": "请在继续之前批准系统包安装。",
       "runtime": "无法加载原生 REA 运行时或目录。请检查安装并重试。",
-      "unsupported": "此操作系统或架构不支持自动安装。"
+      "unsupported": "此操作系统或架构不支持自动安装。",
+      "invalidWireshark": "The selected folder must contain working Wireshark 4.x versions of TShark and capinfos. Choose another folder or reinstall Wireshark."
     },
     "ghidraWindows": "REA 的 Windows Ghidra 支持是实验性的，并且是只读的。",
     "groupToggle": "启用 {{name}} 工具",
@@ -748,7 +749,9 @@
     "toggleBody_one": "有 {{count}} 个工具调用可用。工具和 REA 提示指南同时开启或关闭。依赖项保持安装状态。",
     "toggleBody_other": "有 {{count}} 个工具调用可用。工具和 REA 提示指南同时开启或关闭。依赖项保持安装状态。",
     "unsupported": "此平台不支持",
-    "vendor": "打开 {{name}} 文档和许可证"
+    "vendor": "打开 {{name}} 文档和许可证",
+    "useExistingWireshark": "Use Existing Wireshark Installation",
+    "existingWiresharkHelp": "Choose the folder containing TShark and capinfos from a Wireshark 4.x installation you trust. Npcap is not needed to analyze saved captures."
   },
   "hosting": {
     "addSubscription": "Add subscriptions",

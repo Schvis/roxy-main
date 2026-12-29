@@ -131,6 +131,12 @@ app
     assert(
       await evaluate(`return !!document.querySelector('[data-engineering-tools] [role="alert"]')`)
     )
+    assert.equal(
+      await evaluate(
+        `return document.querySelector('[data-engineering-tools] [role="alert"] button')`
+      ),
+      null
+    )
     await evaluate(`
       const { setEngineeringState } = await import('/AppearanceHarness.tsx');
       window.__engineeringCancel = window.roxy.engineering.cancel;
@@ -153,6 +159,66 @@ app
     await evaluate(`
       window.roxy.engineering.installAll = window.__engineeringInstall;
       window.roxy.engineering.cancel = window.__engineeringCancel;
+    `)
+    // Both install entry points can recover without opting in or invoking install again.
+    const recovery = '[data-engineering-tools] [role="alert"] button'
+    await evaluate(`
+      const { setEngineeringState } = await import('/AppearanceHarness.tsx');
+      window.__engineeringSingleInstall = window.roxy.engineering.install;
+      window.__selectWireshark = window.roxy.engineering.selectWireshark;
+      window.__failWireshark = async () => {
+        setEngineeringState({ error: { code: 'install', tool: 'wireshark', detail: 'Dependency process exited 2316632070' } });
+        return { ok: false, error: 'install' };
+      };
+      window.roxy.engineering.installAll = window.__failWireshark;
+      window.roxy.engineering.install = window.__failWireshark;
+      window.roxy.engineering.selectWireshark = async () => ({ ok: false, error: 'cancelled' });
+    `)
+    await click(bulk)
+    assert.equal(
+      await evaluate(
+        `return document.querySelector(${JSON.stringify(recovery)}).textContent.trim()`
+      ),
+      'Use Existing Wireshark Installation'
+    )
+    await click(recovery)
+    assert(
+      await evaluate(
+        `return document.querySelector('[role="alert"]').textContent.includes('2316632070')`
+      )
+    )
+    await evaluate(
+      `window.roxy.engineering.selectWireshark = async () => ({ ok: false, error: 'invalidWireshark' });`
+    )
+    await click(recovery)
+    assert(
+      await evaluate(
+        `return document.querySelector('[role="alert"]').textContent.includes('working Wireshark 4.x')`
+      )
+    )
+    await click('[data-engineering-detail] > summary')
+    await click('[data-engineering-group="wireshark"] button:not([title])')
+    assert(
+      await evaluate(
+        `return document.querySelector('[data-engineering-tools] [role="alert"]').textContent.includes('2316632070')`
+      )
+    )
+    await click('[data-engineering-detail] > summary')
+    win.setSize(390, 850)
+    await wait(250)
+    assert.equal(await evaluate(`return document.documentElement.scrollWidth > innerWidth`), false)
+    await evaluate(`window.roxy.engineering.selectWireshark = window.__selectWireshark;`)
+    await click(recovery)
+    assert.equal(await evaluate(`return document.querySelector(${JSON.stringify(recovery)})`), null)
+    assert(
+      (await evaluate('return window.roxy.engineering.state()')).installed.includes('wireshark')
+    )
+    assert.equal((await preferences()).enabled, false)
+    assert.equal((await preferences()).guidance, false)
+    win.setSize(1100, 900)
+    await evaluate(`
+      window.roxy.engineering.installAll = window.__engineeringInstall;
+      window.roxy.engineering.install = window.__engineeringSingleInstall;
     `)
     // A single click installs and replaces the button with an already-on switch.
     await click(bulk)

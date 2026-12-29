@@ -1164,7 +1164,10 @@ export interface RoxyApi {
       repair?: boolean
     ): Promise<EngineeringResult>
     installAll(systemConsent?: boolean): Promise<EngineeringResult>
-    update(patch: Partial<EngineeringPreferences>): Promise<EngineeringResult>
+    selectWireshark(): Promise<EngineeringResult>
+    update(
+      patch: Partial<Omit<EngineeringPreferences, 'wiresharkFolder'>>
+    ): Promise<EngineeringResult>
     cancel(): Promise<void>
     onChanged(callback: (state: EngineeringState) => void): () => void
   }

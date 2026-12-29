@@ -165,6 +165,7 @@ export interface EngineeringPreferences {
   guidance: boolean
   groups: EngineeringToolId[]
   disabledCalls: string[]
+  wiresharkFolder?: string
 }
 export function engineeringPreferences(value: unknown): EngineeringPreferences {
   const v = value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
@@ -176,7 +177,10 @@ export function engineeringPreferences(value: unknown): EngineeringPreferences {
     ).map(({ id }) => id),
     disabledCalls: ENGINEERING_OPERATIONS.filter(
       (name) => Array.isArray(v.disabledCalls) && v.disabledCalls.includes(name)
-    )
+    ),
+    ...(typeof v.wiresharkFolder === 'string' && v.wiresharkFolder
+      ? { wiresharkFolder: v.wiresharkFolder }
+      : {})
   }
 }
 export function engineeringCallSupported(name: string, platform: string): boolean {
@@ -211,6 +215,7 @@ export type EngineeringError =
   | 'cancelled'
   | 'manager'
   | 'permission'
+  | 'invalidWireshark'
 export type EngineeringResult = { ok: true } | { ok: false; error: EngineeringError }
 export interface EngineeringSchema {
   type: 'function'
@@ -229,5 +234,5 @@ export interface EngineeringState {
     received: number
     total: number
   } | null
-  error: { code: EngineeringError; detail?: string } | null
+  error: { code: EngineeringError; detail?: string; tool?: EngineeringToolId } | null
 }

@@ -27,6 +27,7 @@ export const CHANNELS = {
   engineeringChanged: 'engineering:changed',
   engineeringInstall: 'engineering:install',
   engineeringInstallAll: 'engineering:installAll',
+  engineeringSelectWireshark: 'engineering:selectWireshark',
   engineeringUpdate: 'engineering:update',
   engineeringCancel: 'engineering:cancel',
   narreteStart: 'narrete:start',

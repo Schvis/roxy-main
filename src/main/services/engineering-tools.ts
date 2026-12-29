@@ -1,15 +1,23 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, createReadStream } from 'node:fs'
+import {
+  accessSync,
+  constants,
+  existsSync,
+  createReadStream,
+  lstatSync,
+  realpathSync
+} from 'node:fs'
 import { mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { delimiter, dirname, join } from 'node:path'
+import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { ToolResult } from '../../shared/types'
 import { CHANNELS } from '../../shared/ipc'
 import {
   ENGINEERING_TOOLS,
   ENGINEERING_OPERATIONS,
+  ENGINEERING_TOOL_CALLS,
   engineeringPreferences,
   engineeringName,
   type EngineeringPreferences,
@@ -51,6 +59,7 @@ let currentInstall: Promise<EngineeringResult> | null = null
 let updating = false
 let resetting = false
 let shuttingDown = false
+let pickingWireshark = false
 
 function supported(id = 'rea'): boolean {
   if (!engineeringDownload('node')) return false
@@ -59,6 +68,28 @@ function supported(id = 'rea'): boolean {
   if (id === 'adb') return process.arch === 'x64'
   if (id === 'ghidra') return process.arch === 'x64' && process.platform !== 'darwin'
   return true
+}
+const systemWiresharkFolder = (): string =>
+  process.platform === 'win32'
+    ? join(process.env.ProgramFiles || 'C:\\Program Files', 'Wireshark')
+    : '/usr/bin'
+const wiresharkCommands = (folder = preferences.wiresharkFolder ?? systemWiresharkFolder()) => {
+  const suffix = process.platform === 'win32' ? '.exe' : ''
+  return { tshark: join(folder, `tshark${suffix}`), capinfos: join(folder, `capinfos${suffix}`) }
+}
+function hasWireshark(folder = preferences.wiresharkFolder): boolean {
+  if (!supported('wireshark')) return false
+  if (!folder) return Object.values(wiresharkCommands()).every(existsSync)
+  try {
+    if (!isAbsolute(folder) || realpathSync.native(folder) !== folder) return false
+    return Object.values(wiresharkCommands(folder)).every((command) => {
+      if (!lstatSync(command).isFile()) return false
+      accessSync(command, constants.X_OK)
+      return true
+    })
+  } catch {
+    return false
+  }
 }
 function env(providers = installed): Record<string, string> {
   const paths = [dirname(node())]
@@ -94,17 +125,9 @@ function env(providers = installed): Record<string, string> {
   if (providers.includes('jadx')) result.REA_JADX_MCP_JAR = binary('jadx')
   if (providers.includes('adb')) result.REA_ADB_PATH = binary('adb')
   if (providers.includes('wireshark')) {
-    const folder =
-      process.platform === 'win32'
-        ? join(process.env.ProgramFiles || 'C:\\Program Files', 'Wireshark')
-        : process.platform === 'darwin'
-          ? '/Applications/Wireshark.app/Contents/MacOS'
-          : '/usr/bin'
-    result.REA_TSHARK_COMMAND = join(folder, process.platform === 'win32' ? 'tshark.exe' : 'tshark')
-    result.REA_CAPINFOS_COMMAND = join(
-      folder,
-      process.platform === 'win32' ? 'capinfos.exe' : 'capinfos'
-    )
+    const { tshark, capinfos } = wiresharkCommands()
+    result.REA_TSHARK_COMMAND = tshark
+    result.REA_CAPINFOS_COMMAND = capinfos
   }
   result.PATH = [...paths, process.env.PATH || process.env.Path || ''].join(delimiter)
   result.ROXY_REA_GROUPS = providers.join(',')
@@ -166,7 +189,7 @@ function run(command: string, args: string[], cwd = root(), timeout = 120_000): 
       stderr = (stderr + chunk.toString()).slice(-4000)
     })
     child.once('error', (error) => finish(error))
-    child.once('exit', (code) =>
+    child.once('close', (code) =>
       finish(
         stopped || signal?.aborted
           ? new Error('Installation process cancelled or timed out')
@@ -204,6 +227,15 @@ async function scan(): Promise<void> {
   const found: EngineeringToolId[] = []
   for (const { id, version } of ENGINEERING_TOOLS) {
     try {
+      if (id === 'wireshark') {
+        if (
+          hasWireshark() &&
+          (preferences.wiresharkFolder ||
+            (await readFile(join(directory(id), 'verified'), 'utf8')) === version)
+        )
+          found.push(id)
+        continue
+      }
       if ((await readFile(join(directory(id), 'verified'), 'utf8')) !== version) continue
       if (id === 'rea' && (!existsSync(node()) || !existsSync(rea()))) continue
       if (['ghidra', 'jadx', 'adb'].includes(id) && !existsSync(binary(id))) continue
@@ -213,20 +245,6 @@ async function scan(): Promise<void> {
         !existsSync(join(directory('rea'), 'node_modules/frida/build/frida_binding.node'))
       )
         continue
-      if (id === 'wireshark') {
-        const folder =
-          process.platform === 'win32'
-            ? join(process.env.ProgramFiles || 'C:\\Program Files', 'Wireshark')
-            : process.platform === 'darwin'
-              ? '/Applications/Wireshark.app/Contents/MacOS'
-              : '/usr/bin'
-        if (
-          !['tshark', 'capinfos'].every((name) =>
-            existsSync(join(folder, name + (process.platform === 'win32' ? '.exe' : '')))
-          )
-        )
-          continue
-      }
       found.push(id)
     } catch {
       /* Not installed or an interrupted installation. */
@@ -236,7 +254,6 @@ async function scan(): Promise<void> {
 }
 async function initialize(): Promise<void> {
   initialized ??= (async () => {
-    await scan()
     try {
       preferences = engineeringPreferences(
         JSON.parse(await readFile(join(root(), 'preferences.json'), 'utf8'))
@@ -244,12 +261,13 @@ async function initialize(): Promise<void> {
     } catch {
       preferences = engineeringPreferences(null)
     }
+    await scan()
   })()
   await initialized
 }
-async function savePreferences(): Promise<void> {
+async function savePreferences(next = preferences): Promise<void> {
   await mkdir(root(), { recursive: true })
-  await writeFile(join(root(), 'preferences.partial'), JSON.stringify(preferences))
+  await writeFile(join(root(), 'preferences.partial'), JSON.stringify(next))
   await rename(join(root(), 'preferences.partial'), join(root(), 'preferences.json'))
 }
 async function getCatalog(): Promise<EngineeringSchema[]> {
@@ -290,11 +308,13 @@ export async function engineeringTurn(): Promise<{
     const available = new Set(allowed.map(engineeringName))
     const schemas = (await getCatalog()).filter((schema) => available.has(schema.function.name))
     if (generation !== revision || job || batch) return { schemas: [] }
-    error = null
+    if (!error?.tool) error = null
     return { schemas, guidance: preferences.guidance ? engineeringGuidance(schemas) : undefined }
   } catch (e) {
-    error = { code: 'runtime', detail: e instanceof Error ? e.message : String(e) }
-    publish()
+    if (generation === revision && !error?.tool) {
+      error = { code: 'runtime', detail: e instanceof Error ? e.message : String(e) }
+      publish()
+    }
     return { schemas: [], guidance: preferences.guidance ? engineeringGuidance([]) : undefined }
   }
 }
@@ -343,6 +363,7 @@ export async function runEngineeringTool(
 ): Promise<ToolResult> {
   await initialize()
   const operation = name.slice(4)
+  const isPcap = ENGINEERING_TOOL_CALLS.wireshark.includes(operation)
   if (
     !sessionId ||
     shuttingDown ||
@@ -350,6 +371,7 @@ export async function runEngineeringTool(
     updating ||
     job ||
     batch ||
+    (isPcap && !hasWireshark()) ||
     !engineeringToolCalls(
       installed.filter((id) => supported(id)),
       process.platform,
@@ -388,7 +410,14 @@ export async function runEngineeringTool(
     operation,
     input,
     signal,
-    () => generation === revision && !shuttingDown && !resetting && !updating && !job && !batch
+    () =>
+      generation === revision &&
+      !shuttingDown &&
+      !resetting &&
+      !updating &&
+      !job &&
+      !batch &&
+      (!isPcap || hasWireshark())
   )) as { isError?: boolean }
   return {
     ok: !result.isError,
@@ -411,6 +440,7 @@ export async function resetEngineeringTools(): Promise<void> {
     preferences = engineeringPreferences(null)
     await closeEngineeringRuntimes()
     await savePreferences()
+    await scan()
     error = null
   } finally {
     resetting = false
@@ -564,6 +594,7 @@ async function performInstall(
   job = { id, phase: 'installing', received: 0, total: 0 }
   controller = new AbortController()
   const wasInstalled = installed.includes(id)
+  let wiresharkStep = false
   error = null
   publish()
   try {
@@ -586,6 +617,7 @@ async function performInstall(
     }
     await base()
     controller.signal.throwIfAborted()
+    wiresharkStep = id === 'wireshark'
     if (id === 'ghidra' || id === 'jadx') {
       await download('java')
       const modules = await run(binary('java'), ['--list-modules'])
@@ -600,6 +632,7 @@ async function performInstall(
       await npm(['rebuild', 'frida', '--ignore-scripts=false'])
       await run(node(), ['--input-type=module', '-e', "await import('frida')"], directory('rea'))
     } else if (id === 'wireshark' && !installed.includes(id)) {
+      if (preferences.wiresharkFolder) throw 'invalidWireshark'
       phase('installing')
       if (process.platform === 'win32') {
         await run(
@@ -640,7 +673,7 @@ async function performInstall(
         )
       }
     }
-    if (id !== 'rea') {
+    if (id !== 'rea' && !(id === 'wireshark' && preferences.wiresharkFolder)) {
       controller.signal.throwIfAborted()
       await mkdir(directory(id), { recursive: true })
       await writeFile(
@@ -659,9 +692,11 @@ async function performInstall(
       }
     }
     if (id === 'wireshark') {
-      await run(env().REA_TSHARK_COMMAND, ['--version'])
-      await run(env().REA_CAPINFOS_COMMAND, ['--version'])
+      const { tshark, capinfos } = wiresharkCommands()
+      await run(tshark, ['--version'])
+      await run(capinfos, ['--version'])
     }
+    wiresharkStep = false
     controller.signal.throwIfAborted()
     phase('checking')
     await getCatalog()
@@ -675,7 +710,11 @@ async function performInstall(
         : job?.phase === 'checking'
           ? 'runtime'
           : 'install'
-    error = { code, detail: e instanceof Error ? e.message : undefined }
+    error = {
+      code,
+      detail: e instanceof Error ? e.message : undefined,
+      ...(wiresharkStep && code !== 'cancelled' ? { tool: id } : {})
+    }
     if (!wasInstalled || repair) await rm(join(directory(id), 'verified'), { force: true })
     revision++
     catalog = null
@@ -702,6 +741,70 @@ export function registerEngineeringIpc(): void {
     await scan()
     return state()
   })
+  const busy = (): boolean =>
+    !!(job || batch || updating || resetting || shuttingDown || currentInstall)
+  ipcMain.handle(CHANNELS.engineeringSelectWireshark, async (e): Promise<EngineeringResult> => {
+    if (!trusted(e)) return { ok: false, error: 'permission' }
+    if (!supported('wireshark')) return { ok: false, error: 'unsupported' }
+    await initialize()
+    const owner = BrowserWindow.fromWebContents(e.sender)
+    if (!owner || owner.isDestroyed() || !trusted(e)) return { ok: false, error: 'permission' }
+    if (busy() || pickingWireshark) return { ok: false, error: 'busy' }
+    const generation = revision
+    pickingWireshark = true
+    try {
+      const selection = await dialog.showOpenDialog(owner, {
+        properties: ['openDirectory'],
+        defaultPath: preferences.wiresharkFolder ?? systemWiresharkFolder()
+      })
+      const path = selection.filePaths[0]
+      if (selection.canceled || !path || generation !== revision)
+        return { ok: false, error: 'cancelled' }
+      if (owner.isDestroyed() || !trusted(e)) return { ok: false, error: 'permission' }
+      if (busy()) return { ok: false, error: 'busy' }
+      updating = true
+      const validation = new AbortController()
+      controller = validation
+      try {
+        let folder: string
+        try {
+          if (!isAbsolute(path)) throw 'invalidWireshark'
+          folder = realpathSync.native(path)
+          if (!hasWireshark(folder)) throw 'invalidWireshark'
+          for (const [tool, command] of Object.entries(wiresharkCommands(folder))) {
+            const banner = (await run(command, ['--version'], app.getPath('userData'), 10_000))
+              .split(/\r?\n/)
+              .map((line) => line.trim())
+              .find(Boolean)
+            if (!new RegExp(`^${tool} \\(Wireshark\\) 4\\.\\d+\\.\\d+`, 'i').test(banner ?? ''))
+              throw 'invalidWireshark'
+          }
+        } catch {
+          return { ok: false, error: validation.signal.aborted ? 'cancelled' : 'invalidWireshark' }
+        }
+        if (validation.signal.aborted) return { ok: false, error: 'cancelled' }
+        if (owner.isDestroyed() || !trusted(e)) return { ok: false, error: 'permission' }
+        if (!hasWireshark(folder)) return { ok: false, error: 'invalidWireshark' }
+        const next = { ...preferences, wiresharkFolder: folder }
+        await savePreferences(next)
+        preferences = next
+        revision++
+        catalog = null
+        await closeEngineeringRuntimes()
+        await scan()
+        if (error?.tool === 'wireshark') error = null
+        publish()
+        return { ok: true }
+      } finally {
+        updating = false
+        controller = null
+      }
+    } catch {
+      return { ok: false, error: 'install' }
+    } finally {
+      pickingWireshark = false
+    }
+  })
   ipcMain.handle(
     CHANNELS.engineeringInstall,
     async (e, id: EngineeringToolId, systemConsent: boolean, repair: boolean) => {
@@ -713,12 +816,10 @@ export function registerEngineeringIpc(): void {
   ipcMain.handle(CHANNELS.engineeringInstallAll, async (e, includeSystemPackage: boolean) => {
     if (!trusted(e)) return { ok: false, error: 'permission' }
     await initialize()
-    if (job || batch || updating || resetting || shuttingDown || currentInstall)
-      return { ok: false, error: 'busy' }
+    if (busy()) return { ok: false, error: 'busy' }
     if (!supported()) return { ok: false, error: 'unsupported' }
     await scan()
-    if (job || batch || updating || resetting || shuttingDown || currentInstall)
-      return { ok: false, error: 'busy' }
+    if (busy()) return { ok: false, error: 'busy' }
     const pending = ENGINEERING_TOOLS.filter(({ id }) => supported(id) && !installed.includes(id))
     if (pending.some(({ id }) => id === 'wireshark') && includeSystemPackage !== true)
       return { ok: false, error: 'permission' }
@@ -738,6 +839,7 @@ export function registerEngineeringIpc(): void {
       if (stopBatch || resetting) return { ok: false, error: 'cancelled' }
       const previous = preferences
       preferences = {
+        ...previous,
         enabled: true,
         guidance: true,
         groups: installed.filter((id) => supported(id)),
@@ -764,8 +866,7 @@ export function registerEngineeringIpc(): void {
   ipcMain.handle(CHANNELS.engineeringUpdate, async (e, patch: Partial<EngineeringPreferences>) => {
     if (!trusted(e)) return { ok: false, error: 'permission' }
     await initialize()
-    if (job || batch || updating || resetting || shuttingDown || currentInstall)
-      return { ok: false, error: 'busy' }
+    if (busy()) return { ok: false, error: 'busy' }
     if (
       !patch ||
       typeof patch !== 'object' ||

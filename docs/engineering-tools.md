@@ -76,6 +76,9 @@ external instrumented process/device was restored; it is not a security sandbox.
   package-terms consent disclosed beside the action and enforced in main. Saved captures only. Summaries support
   Windows/Linux; field extraction is Linux-only. macOS is not offered because the
   released owned-process pcap adapter refuses it.
+  If the package install fails, choose **Use Existing Wireshark Installation**
+  and select a trusted folder containing TShark and capinfos from Wireshark 4.x.
+  Roxy verifies and remembers the folder. Npcap is not required for saved captures.
 - Linux requires a procps-compatible `ps`; package-manager integration currently
   requires apt and polkit. ARM/macOS support is family-dependent and shown in UI.
 - Commercial Hopper/IDA/JEB, firmware toolchains, sigrok, WABT, debugger engines,
@@ -85,7 +88,8 @@ Install markers plus executable existence indicate installation, not a recurring
 cryptographic attestation of all installed files. Archive checks apply at download;
 Frida/package-manager dependencies have their own upstream supply-chain behavior.
 REA's package retains MIT and third-party notices; external tools retain vendor
-licenses. System packages remain installed after disabling/resetting Roxy.
+licenses. System packages remain installed after disabling/resetting Roxy. Reset
+forgets a manually selected folder without touching its contents.
 
 The adapted guidance follows the release skill's bounded investigation workflow,
 not upstream main's evolving README or MCP setup/repair instructions. Switching it

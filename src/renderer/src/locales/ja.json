@@ -719,7 +719,8 @@
       "manager": "必要なシステムパッケージマネージャーが利用できません。Wireshark/TSharkとcapinfosをインストールしてから再試行してください。",
       "permission": "続行する前に、システムパッケージのインストールを承認してください。",
       "runtime": "ネイティブREAランタイムまたはカタログをロードできませんでした。インストールを確認して再試行してください。",
-      "unsupported": "このオペレーティングシステムまたはアーキテクチャでは、自動インストールはサポートされていません。"
+      "unsupported": "このオペレーティングシステムまたはアーキテクチャでは、自動インストールはサポートされていません。",
+      "invalidWireshark": "The selected folder must contain working Wireshark 4.x versions of TShark and capinfos. Choose another folder or reinstall Wireshark."
     },
     "ghidraWindows": "REAのWindows Ghidraサポートは実験的で読み取り専用です。",
     "groupToggle": "{{name}}ツールを有効にする",
@@ -748,7 +749,9 @@
     "toggleBody_one": "{{count}}件のツール呼び出しが利用可能です。ツールとREAプロンプトガイダンスは同時にオン/オフが切り替わります。依存関係はインストールされたままです。",
     "toggleBody_other": "{{count}}件のツール呼び出しが利用可能です。ツールとREAプロンプトガイダンスは同時にオン/オフが切り替わります。依存関係はインストールされたままです。",
     "unsupported": "このプラットフォームではサポートされていません",
-    "vendor": "{{name}}のドキュメントとライセンスを開く"
+    "vendor": "{{name}}のドキュメントとライセンスを開く",
+    "useExistingWireshark": "Use Existing Wireshark Installation",
+    "existingWiresharkHelp": "Choose the folder containing TShark and capinfos from a Wireshark 4.x installation you trust. Npcap is not needed to analyze saved captures."
   },
   "hosting": {
     "addSubscription": "Add subscriptions",

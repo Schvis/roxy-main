@@ -441,6 +441,8 @@
     "installedCount_other": "{{count}} of {{total}} tool families installed",
     "installNotice": "Installing the toolkit or Wireshark also authorizes the system package manager to install Wireshark/TShark and accept its package terms. Administrator approval may still be required. Review vendor licenses in Detailed View.",
     "downloadInstall": "Download and Install",
+    "useExistingWireshark": "Use Existing Wireshark Installation",
+    "existingWiresharkHelp": "Choose the folder containing TShark and capinfos from a Wireshark 4.x installation you trust. Npcap is not needed to analyze saved captures.",
     "install": "Install",
     "refresh": "Refresh Status",
     "progress": "{{name}}: {{phase}}",
@@ -488,7 +490,8 @@
       "runtime": "The native REA runtime or catalog could not be loaded. Check the installation and retry.",
       "cancelled": "Installation was cancelled. Completed dependency installs are retained, and tool switches are unchanged.",
       "manager": "The required system package manager is unavailable. Install Wireshark/TShark and capinfos, then retry.",
-      "permission": "Approve the system-package installation before continuing."
+      "permission": "Approve the system-package installation before continuing.",
+      "invalidWireshark": "The selected folder must contain working Wireshark 4.x versions of TShark and capinfos. Choose another folder or reinstall Wireshark."
     }
   },
   "narrete": {

@@ -103,6 +103,7 @@ const roxy: RoxyApi = {
     install: (id, consent, repair) =>
       ipcRenderer.invoke(CHANNELS.engineeringInstall, id, consent, repair),
     installAll: (consent) => ipcRenderer.invoke(CHANNELS.engineeringInstallAll, consent),
+    selectWireshark: () => ipcRenderer.invoke(CHANNELS.engineeringSelectWireshark),
     update: (patch) => ipcRenderer.invoke(CHANNELS.engineeringUpdate, patch),
     cancel: () => ipcRenderer.invoke(CHANNELS.engineeringCancel),
     onChanged: (callback) => {

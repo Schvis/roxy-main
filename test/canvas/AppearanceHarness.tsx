@@ -235,6 +235,13 @@ Object.assign(window.roxy, {
       engineeringChanged()
       return { ok: true }
     },
+    selectWireshark: async () => {
+      setEngineeringState({
+        installed: [...new Set([...engineeringState.installed, 'wireshark' as const])],
+        error: null
+      })
+      return { ok: true }
+    },
     installAll: async (consent) => {
       if (!consent && !engineeringState.installed.includes('wireshark'))
         return { ok: false, error: 'permission' }

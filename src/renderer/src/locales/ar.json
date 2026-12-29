@@ -719,7 +719,8 @@
       "manager": "مدير حزم النظام المطلوب غير متاح. قم بتثبيت Wireshark/TShark وcapinfos، ثم أعد المحاولة.",
       "permission": "وافق على تثبيت حزمة النظام قبل المتابعة.",
       "runtime": "تعذر تحميل وقت تشغيل REA الأصلي أو الكتالوج. تحقق من التثبيت وأعد المحاولة.",
-      "unsupported": "التثبيت التلقائي غير مدعوم على نظام التشغيل أو البنية هذه."
+      "unsupported": "التثبيت التلقائي غير مدعوم على نظام التشغيل أو البنية هذه.",
+      "invalidWireshark": "The selected folder must contain working Wireshark 4.x versions of TShark and capinfos. Choose another folder or reinstall Wireshark."
     },
     "ghidraWindows": "دعم Ghidra لنظام Windows من REA تجريبي وقراءة فقط.",
     "groupToggle": "تمكين أدوات {{name}}",
@@ -748,7 +749,9 @@
     "toggleBody_one": "{{count}} tool call available. Tools and REA prompt guidance turn on or off together. Dependencies stay installed.",
     "toggleBody_other": "{{count}} مكالمة أداة متاحة. يتم تشغيل أو إيقاف الأدوات وإرشادات مطالبة REA معًا. تظل التبعيات مثبتة.",
     "unsupported": "غير مدعوم على هذا النظام الأساسي",
-    "vendor": "افتح وثائق وترخيص {{name}}"
+    "vendor": "افتح وثائق وترخيص {{name}}",
+    "useExistingWireshark": "Use Existing Wireshark Installation",
+    "existingWiresharkHelp": "Choose the folder containing TShark and capinfos from a Wireshark 4.x installation you trust. Npcap is not needed to analyze saved captures."
   },
   "hosting": {
     "addSubscription": "Add subscriptions",

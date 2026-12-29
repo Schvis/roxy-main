@@ -719,7 +719,8 @@
       "manager": "O gerenciador de pacotes de sistema necessário não está disponível. Instale Wireshark/TShark e capinfos, depois tente novamente.",
       "permission": "Aprove a instalação do pacote do sistema antes de continuar.",
       "runtime": "O tempo de execução nativo do REA ou o catálogo não puderam ser carregados. Verifique a instalação e tente novamente.",
-      "unsupported": "A instalação automática não é suportada neste sistema operacional ou arquitetura."
+      "unsupported": "A instalação automática não é suportada neste sistema operacional ou arquitetura.",
+      "invalidWireshark": "The selected folder must contain working Wireshark 4.x versions of TShark and capinfos. Choose another folder or reinstall Wireshark."
     },
     "ghidraWindows": "O suporte do REA para Ghidra no Windows é experimental e somente leitura.",
     "groupToggle": "Ativar ferramentas {{name}}",
@@ -748,7 +749,9 @@
     "toggleBody_one": "{{count}} chamada de ferramenta disponível. Ferramentas e orientação de prompt REA ativam ou desativam juntas. As dependências permanecem instaladas.",
     "toggleBody_other": "{{count}} chamadas de ferramenta disponíveis. Ferramentas e orientação de prompt REA ativam ou desativam juntas. As dependências permanecem instaladas.",
     "unsupported": "Não suportado nesta plataforma",
-    "vendor": "Abrir documentação e licença de {{name}}"
+    "vendor": "Abrir documentação e licença de {{name}}",
+    "useExistingWireshark": "Use Existing Wireshark Installation",
+    "existingWiresharkHelp": "Choose the folder containing TShark and capinfos from a Wireshark 4.x installation you trust. Npcap is not needed to analyze saved captures."
   },
   "hosting": {
     "addSubscription": "Add subscriptions",
