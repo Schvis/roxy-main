@@ -374,6 +374,7 @@ import {
   toResponsesTools,
   type ResponsesEvent
 } from '../src/main/services/responses'
+import { AgentLoopGuard } from '../src/main/harness/loop-guard'
 import {
   parseConflictHunks,
   resolveConflictHunk,
@@ -393,6 +394,29 @@ function check(name: string, cond: boolean, detail = ''): void {
 }
 
 console.log('shared catalogs\n')
+
+const guard = new AgentLoopGuard()
+const poll = { name: 'bash_output', args: JSON.stringify({ id: 'bg-1' }) }
+for (let i = 0; i < 10; i++) guard.rememberTools([poll], [`progress ${i}`])
+check(
+  'loop guard: changing results are progress, even after many identical calls',
+  !guard.repeatsTools([poll])
+)
+for (let i = 0; i < 4; i++) guard.rememberTools([poll], ['still running'])
+check(
+  'loop guard: normal polling can return the same state several times',
+  !guard.repeatsTools([poll])
+)
+for (let i = 0; i < 4; i++) guard.rememberTools([poll], ['still running'])
+check('loop guard: a stalled poll is eventually detected', guard.repeatsTools([poll]))
+const repeatedBatch = Array.from({ length: 4 }, () => ({
+  name: 'read',
+  args: JSON.stringify({ path: 'report.txt' })
+}))
+check(
+  'loop guard: repeated calls in one response are detected before dispatch',
+  guard.repeatsTools(repeatedBatch)
+)
 
 check('motion: normal animation is the default', DEFAULT_MOTION === 'on')
 

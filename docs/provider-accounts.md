@@ -19,6 +19,7 @@ Public models.dev metadata is cached for one hour. Concurrent cold or expired
 catalog requests share a single HTTP fetch and JSON parse, including requests for
 different providers. Failed fetches are not cached and can be retried. Private,
 account-specific catalog handling remains separate.
+
 ## Hosted sign-in
 
 Update both Desktop and the Linux runtime. In Settings > Server Hosting, select **Bring my setup** to review imports or **Git** to manage repository access directly. Importing profiles never authorizes accounts. Older nodes retain their server-initiated subscription flow and do not receive Git grants.

@@ -97,6 +97,7 @@ import { APICallError } from 'ai'
 import { BOT_SYSTEM_PROMPT } from './bot-prompt'
 import { assertModelStreamEvent, ModelOutputLimitError } from '../services/model-http-error'
 import { clampReasoningEffort } from '../../shared/session-config'
+import { AgentLoopError, AgentLoopGuard, LOOP_RECOVERY_PROMPT, loopFingerprint } from './loop-guard'
 
 const MAX_SUBAGENT_DEPTH = 1
 
@@ -1619,18 +1620,38 @@ export async function runAgentTurn(opts: RunTurnOptions): Promise<void> {
   // The simple streamChat builders don't speak tool roles, so fold any structured
   // tool history from earlier turns back into plain text first.
   if (!toolCapable || !cwd) {
-    if (copilotSession !== undefined && repo.getCopilotSessionKey(providerId) !== copilotSession) {
-      throw new ModelHttpError(409, 'GitHub Copilot account changed during this turn. Try again.')
-    }
-    await streamChat({
-      providerId,
-      model,
-      messages: [systemMessage, ...flattenToolHistory(messages)],
+    const history = flattenToolHistory(messages)
+    await new AgentLoopGuard().run({
       signal,
-      onDelta: (text) => emit({ type: 'text', delta: text }),
-      reasoning,
-      reasoningEffort,
-      contextLimit
+      onText: (delta) => emit({ type: 'text', delta }),
+      onReasoning: (delta) => emit({ type: 'reasoning', delta }),
+      onRetry: () => recordRetry(chatId),
+      generate: (attemptSignal, onDelta, _onReasoning, recovering) => {
+        if (
+          copilotSession !== undefined &&
+          repo.getCopilotSessionKey(providerId) !== copilotSession
+        ) {
+          throw new ModelHttpError(
+            409,
+            'GitHub Copilot account changed during this turn. Try again.'
+          )
+        }
+        return streamChat({
+          providerId,
+          model,
+          messages: [
+            recovering
+              ? { role: 'system', content: `${systemText}\n\n${LOOP_RECOVERY_PROMPT}` }
+              : systemMessage,
+            ...history
+          ],
+          signal: attemptSignal,
+          onDelta,
+          reasoning,
+          reasoningEffort,
+          contextLimit
+        })
+      }
     })
     return
   }
@@ -1817,6 +1838,7 @@ async function runLoop(o: LoopOptions): Promise<string> {
     metricsId
   } = o
   let lastText = ''
+  const loopGuard = new AgentLoopGuard()
 
   // The tool list is normally fixed for the turn, but the `mcp` tool can connect a
   // brand-new server mid-turn. When it does, we recompute the MCP schemas and merge
@@ -1882,8 +1904,72 @@ async function runLoop(o: LoopOptions): Promise<string> {
   let liveMcpTools = mcpTools ?? []
   let liveTools = tools
 
+  const modelStep = (stepTools: ToolSchema[], preview?: OpenAiMessage) =>
+    loopGuard.run({
+      signal,
+      onText,
+      onReasoning,
+      onRetry: () => recordRetry(metricsId),
+      generate: async (attemptSignal, streamText, streamReasoning, recovering) => {
+        if (
+          o.copilotSession !== undefined &&
+          repo.getCopilotSessionKey(providerId) !== o.copilotSession
+        ) {
+          throw new ModelHttpError(
+            409,
+            'GitHub Copilot account changed during this turn. Try again.'
+          )
+        }
+        const request = preview ? [...convo, preview] : convo
+        const input = recovering
+          ? request.map((message) =>
+              message.role === 'system' && typeof message.content === 'string'
+                ? { ...message, content: `${message.content}\n\n${LOOP_RECOVERY_PROMPT}` }
+                : message
+            )
+          : request
+        const result = await streamTurn(
+          providerId,
+          vision || !!preview,
+          model,
+          trimConvo(input, contextLimit, metricsId),
+          attemptSignal,
+          reasoning,
+          effort,
+          stepTools,
+          streamText,
+          streamReasoning,
+          {
+            onRetry: () => recordRetry(metricsId),
+            onError: (err, attempt, nextRetryMs) => {
+              const errDesc = describeModelError(err)
+              const retryDesc =
+                nextRetryMs != null
+                  ? ` (retrying in ${Math.round(nextRetryMs / 1000)}s, attempt ${attempt + 1}/${MODEL_MAX_ATTEMPTS})`
+                  : ` (attempt ${attempt + 1}/${MODEL_MAX_ATTEMPTS} failed)`
+              onReasoning(`\n\u26a0 Model request failed: ${errDesc}${retryDesc}\n`)
+            }
+          }
+        )
+        const { usage } = result
+        // Spend belongs to the speaking session; metrics include delegates in the parent turn.
+        const cost = recordCall(providerId, model, sessionId, usage)
+        recordStep(
+          metricsId,
+          model,
+          usage ? { input: usage.input, output: usage.output, cacheRead: usage.cacheRead } : null,
+          cost
+        )
+        return result
+      },
+      repeats: ({ text, toolCalls }) =>
+        stepTools.length > 0 &&
+        !(depth === 0 && shouldWaitForUserInput(text)) &&
+        loopGuard.repeatsTools(toolCalls)
+    })
+
   // No step cap — keep streaming → running tools → repeating until the model
-  // finishes with prose (no tool calls) or the user stops it (signal aborts).
+  // finishes with prose, the user stops it, or loop recovery is exhausted.
   for (;;) {
     if (signal.aborted) return lastText
     if (o.cheatEligible) {
@@ -1901,48 +1987,8 @@ async function runLoop(o: LoopOptions): Promise<string> {
         activeCheatGuidance = current.guidance
       }
     }
-    if (
-      o.copilotSession !== undefined &&
-      repo.getCopilotSessionKey(providerId) !== o.copilotSession
-    ) {
-      throw new ModelHttpError(409, 'GitHub Copilot account changed during this turn. Try again.')
-    }
-    const { text, toolCalls, usage } = await streamTurn(
-      providerId,
-      vision || !!animationPreview,
-      model,
-      trimConvo(animationPreview ? [...convo, animationPreview] : convo, contextLimit, metricsId),
-      signal,
-      reasoning,
-      effort,
-      presentTools(liveTools),
-      onText,
-      onReasoning,
-      {
-        onRetry: () => recordRetry(metricsId),
-        onError: (err, attempt, nextRetryMs) => {
-          const errDesc = describeModelError(err)
-          const retryDesc =
-            nextRetryMs != null
-              ? ` (retrying in ${Math.round(nextRetryMs / 1000)}s, attempt ${attempt + 1}/${MODEL_MAX_ATTEMPTS})`
-              : ` (attempt ${attempt + 1}/${MODEL_MAX_ATTEMPTS} failed)`
-          onReasoning(`\n\u26a0 Model request failed: ${errDesc}${retryDesc}\n`)
-        }
-      }
-    )
+    const { text, toolCalls } = await modelStep(presentTools(liveTools), animationPreview)
     animationPreview = undefined
-    // Record this model call's usage/cost (subagents pass their own sessionId).
-    const cost = recordCall(providerId, model, sessionId, usage)
-    // ...and the same call's shape into the in-flight turn summary. Attributed
-    // to `metricsId` (the TOP-level session) rather than `sessionId`, so a
-    // subagent's model calls roll up into the turn the user actually started -
-    // its own sub-session has no collector and its work would otherwise vanish.
-    recordStep(
-      metricsId,
-      model,
-      usage ? { input: usage.input, output: usage.output, cacheRead: usage.cacheRead } : null,
-      cost
-    )
     if (text) lastText = text
     if (toolCalls.length === 0) {
       if (!text.trim() && !signal.aborted) {
@@ -1952,47 +1998,14 @@ async function runLoop(o: LoopOptions): Promise<string> {
             role: 'user',
             content: 'Please briefly summarize what was done and the current status.'
           })
-          if (
-            o.copilotSession !== undefined &&
-            repo.getCopilotSessionKey(providerId) !== o.copilotSession
-          ) {
-            throw new ModelHttpError(
-              409,
-              'GitHub Copilot account changed during this turn. Try again.'
-            )
-          }
           try {
-            const followUp = await streamTurn(
-              providerId,
-              vision,
-              model,
-              trimConvo(convo, contextLimit, metricsId),
-              signal,
-              reasoning,
-              effort,
-              [],
-              onText,
-              onReasoning,
-              { onRetry: () => recordRetry(metricsId) }
-            )
-            const followUpCost = recordCall(providerId, model, sessionId, followUp.usage)
-            recordStep(
-              metricsId,
-              model,
-              followUp.usage
-                ? {
-                    input: followUp.usage.input,
-                    output: followUp.usage.output,
-                    cacheRead: followUp.usage.cacheRead
-                  }
-                : null,
-              followUpCost
-            )
+            const followUp = await modelStep([])
             if (followUp.text.trim()) return followUp.text
           } catch (error) {
             if (
-              o.copilotSession !== undefined &&
-              repo.getCopilotSessionKey(providerId) !== o.copilotSession
+              error instanceof AgentLoopError ||
+              (o.copilotSession !== undefined &&
+                repo.getCopilotSessionKey(providerId) !== o.copilotSession)
             )
               throw error
             // Best-effort summary; retain the earlier response if it fails.
@@ -2031,6 +2044,10 @@ async function runLoop(o: LoopOptions): Promise<string> {
 
     // Children share the parent's workspace; their prompt discourages
     // coordinated edits without restricting their tools.
+    const resultById = new Map<string, string>()
+    // Fingerprint the actual tool output, before spilling it under a call-id
+    // path. Fresh ids and spill paths are not progress.
+    const loopResultById = new Map<string, string>()
     const runTask = async (tc: ToolCallAccum): Promise<{ id: string; content: string }> => {
       try {
         const batch = parseTaskInput(tc.args)
@@ -2072,6 +2089,10 @@ async function runLoop(o: LoopOptions): Promise<string> {
             : { status: 'failed', report: String(result.reason), subChatId: null })
         }))
         const full = JSON.stringify({ results })
+        loopResultById.set(
+          tc.id,
+          loopFingerprint(JSON.stringify(results.map(({ report }) => report)))
+        )
         const available = Math.max(1000, (contextLimit || 32000) - 16000) * 3
         if (full.length <= available) return { id: tc.id, content: full }
         // Keep one status and session reference per child. The complete reports
@@ -2106,7 +2127,6 @@ async function runLoop(o: LoopOptions): Promise<string> {
       }
     }
 
-    const resultById = new Map<string, string>()
     if (askingUser) {
       for (const tc of tasks) {
         resultById.set(
@@ -2286,6 +2306,14 @@ async function runLoop(o: LoopOptions): Promise<string> {
         // rolling context, spill oversized results to disk and keep a head/tail
         // preview + a read-tool pointer instead of a blind 8k cut (Phase 9.3).
         const toolText = stripAnsi(result.output) || '(no output)'
+        const loopOutput =
+          tc.name === 'bash' && result.ok && toolText.startsWith('Started background process ')
+            ? 'Started background process'
+            : toolText
+        loopResultById.set(
+          tc.id,
+          loopFingerprint(JSON.stringify([result.ok, loopOutput, result.image ?? null]))
+        )
         // Send only the latest contact sheet, after all tool-call results, for one step.
         if (
           (tc.name === 'animation_preview' ||
@@ -2336,6 +2364,10 @@ async function runLoop(o: LoopOptions): Promise<string> {
 
     // Pair every result with the model's original tool-call order.
     if (signal.aborted) return lastText
+    const results = toolCalls.map(
+      (tc) => loopResultById.get(tc.id) ?? resultById.get(tc.id) ?? '(no result)'
+    )
+    loopGuard.rememberTools(toolCalls, results)
     for (const tc of toolCalls) {
       convo.push({
         role: 'tool',

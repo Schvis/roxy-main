@@ -327,6 +327,126 @@ async function main(): Promise<void> {
     await waitFor(() => listRunningSubagents(chat.id).length === 0, 'stop: children settled')
     assert.equal(parentCalls, 1, 'stopping the parent cannot start another model step')
     console.log('  OK parent stop cancels the whole batch')
+
+    const loopChat = repo.createChat({ title: 'Loop recovery', workspacePath: temp })
+    const loopTurn = (
+      fold: PartsFold,
+      signal = new AbortController().signal,
+      sessionId = loopChat.id
+    ) =>
+      runSessionTurn(
+        {
+          requestId: 'loop-recovery',
+          sessionId,
+          providerId: provider.id,
+          model: 'parent-model',
+          messages: [{ role: 'user', content: 'Finish this task.' }]
+        },
+        (event) => fold.apply(event),
+        signal
+      )
+    const toolResponse = (id: string, args: string) =>
+      response({
+        content: `Preamble before ${id}.`,
+        tool_calls: [
+          { index: 0, id, type: 'function', function: { name: 'write', arguments: args } }
+        ]
+      })
+    const firstArgs = JSON.stringify({ path: 'loop-a.txt', content: 'A' })
+    const secondArgs = JSON.stringify({ path: 'loop-b.txt', content: 'B' })
+    const reorderedArgs = JSON.stringify({ content: 'A', path: 'loop-a.txt' }, null, 2)
+    for (const recover of [true, false]) {
+      const fold = new PartsFold()
+      const args = [firstArgs, secondArgs, reorderedArgs, secondArgs, firstArgs, firstArgs]
+      let requests = 0
+      transport = async (body) => {
+        const index = requests++
+        assert.ok(index < args.length, 'the loop must not keep restarting')
+        assert.equal(body.messages.filter((m) => m.role === 'user').length, 1)
+        assert.equal(body.messages.filter((m) => m.role === 'tool').length, Math.min(index, 4))
+        assert.equal(
+          String(body.messages[0]?.content).includes('interrupted the last model response'),
+          index === 5
+        )
+        return recover && index === 5
+          ? response('Recovered without repeating a write.')
+          : toolResponse(`loop-${index}`, args[index])
+      }
+      const result = await loopTurn(fold)
+      assert.equal(result.ok, recover)
+      assert.equal(requests, 6, 'four tools, one rejected response and one retry')
+      assert.equal(fold.parts.filter((part) => part.type === 'tool').length, 4)
+      assert.equal(readFileSync(path.join(temp, 'loop-a.txt'), 'utf8'), 'A')
+      assert.ok(!partsToContent(fold.parts).includes('Preamble before loop-4'))
+      if (recover) assert.ok(partsToContent(fold.parts).includes('Recovered without repeating'))
+      else assert.match(result.error ?? '', /kept repeating.*after a retry/)
+    }
+    console.log('  OK alternating tool loop retries once without replaying writes')
+
+    const plainChat = repo.createChat({ title: 'Text-only recovery' })
+    for (const sessionId of [loopChat.id, plainChat.id]) {
+      const textFold = new PartsFold()
+      let textRequests = 0
+      let interruptedSignal: AbortSignal | null | undefined
+      transport = async (body, signal) => {
+        if (++textRequests === 2) {
+          assert.ok(interruptedSignal?.aborted, 'the first stream was interrupted before retry')
+          assert.match(String(body.messages[0]?.content), /interrupted the last model response/)
+          return response('A clean response.')
+        }
+        assert.equal(textRequests, 1)
+        assert.equal(!!body.tools?.length, sessionId === loopChat.id)
+        interruptedSignal = signal
+        const encoder = new TextEncoder()
+        const repetition = 'I will now check the same file again. '.repeat(20)
+        return new Response(
+          new ReadableStream({
+            start(stream) {
+              for (let offset = 0; offset < repetition.length; offset += 11) {
+                const content = repetition.slice(offset, offset + 11)
+                stream.enqueue(
+                  encoder.encode(
+                    `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`
+                  )
+                )
+              }
+              // Deliberately never send a terminal event. The detector must abort mid-stream.
+              signal?.addEventListener('abort', () => stream.error(signal.reason), { once: true })
+            }
+          })
+        )
+      }
+      const textResult = await loopTurn(textFold, AbortSignal.timeout(5_000), sessionId)
+      assert.ok(textResult.ok, textResult.error)
+      assert.equal(textRequests, 2)
+      assert.equal(partsToContent(textFold.parts), 'A clean response.')
+    }
+
+    const stoppedRetry = new AbortController()
+    let stoppedRequests = 0
+    transport = async () => {
+      stoppedRequests++
+      return response({
+        reasoning_content: 'I must consider the exact same step again. '.repeat(12)
+      })
+    }
+    const stopResult = await runSessionTurn(
+      {
+        requestId: 'loop-stop',
+        sessionId: loopChat.id,
+        providerId: provider.id,
+        model: 'parent-model',
+        messages: [{ role: 'user', content: 'Stop before retrying.' }]
+      },
+      (event) => {
+        if (event.type === 'reasoning' && event.delta.includes('detected a loop'))
+          stoppedRetry.abort()
+      },
+      stoppedRetry.signal
+    )
+    assert.equal(stoppedRequests, 1)
+    assert.equal(stopResult.error, 'Stopped.')
+    console.log('  OK repeated streams are interrupted, and Stop wins over the retry')
     closeDb()
   } finally {
     setAgentPromptText({})

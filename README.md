@@ -147,6 +147,7 @@ npm run tts:server
 ```
 
 You can also enable **Fish Audio API** under Settings for cloud-based voice synthesis without local GPU requirements. Fish Audio speaks plain response text without added emotion tags or emotion-specific prompt instructions.
+
 ## MCP Tunnel
 
 Open **Settings > Add-ons > MCP Tunnel** and click **Start Tunnel**. Add the copied URL as a
