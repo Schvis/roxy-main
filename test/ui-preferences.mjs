@@ -85,7 +85,7 @@ const window = {
   removeEventListener: (name) => windowEvents.delete(name)
 }
 const document = { querySelector: () => null, activeElement: null }
-const hosting = { active: null }
+const hosting = { active: null, servers: [] }
 function load(path, extra = '', overrides = {}) {
   const source = readFileSync(path, 'utf8') + extra
   const module = { exports: {} }
@@ -125,10 +125,12 @@ function load(path, extra = '', overrides = {}) {
       CONTEXT_MENU_PAD: 8
     },
     './BotAvatar': { BotAvatar: () => null },
+    './HostedProjects': { HostingSync: () => null, ProjectPicker: () => null },
     './SidebarFrame': { SidebarFrame: () => null, SidebarNavItem: () => null },
     './WindowControls': { WindowControls: () => null },
     '../components/Sidebar': { Sidebar: () => null },
     '../components/ChatView': { ChatView: () => null },
+    '../components/HostedProjects': { HostedChat: () => null },
     '../components/TopNavbar': { TopNavbar: () => null },
     '../lib/background': {
       useBackground: () => ({
@@ -598,6 +600,7 @@ assert.ok(!nodes(chat.tree).some((node) => node.props?.className?.includes('invi
 const sidebarUI = load('src/renderer/src/components/Sidebar.tsx', '', {
   'react-router-dom': { useNavigate: () => () => {} },
   'morphicons/react': { MorphIcon: () => null },
+  '@shared/slugs': loadShared('src/shared/slugs.ts'),
   '@shared/forge': { isPullRequestPhase: () => false },
   '@shared/workstream': { statusKeyForSession: () => null },
   '@shared/repos': { repoCountBadge: () => null },
