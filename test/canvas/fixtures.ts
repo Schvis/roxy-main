@@ -367,6 +367,18 @@ export const TERMINAL_FIXTURES: Message[] = [
             output: `$ ${LONG_COMMAND}\nok\r\n`
           }
         ]
+      },
+      {
+        type: 'tool',
+        tool: 'mcp__test__search',
+        state: 'done',
+        output: Array.from({ length: 420 }, (_, i) => `MCP result row ${i}`).join('\n')
+      },
+      {
+        type: 'tool',
+        tool: 'mcp__test__status',
+        state: 'done',
+        output: 'MCP status is ready'
       }
     ],
     2

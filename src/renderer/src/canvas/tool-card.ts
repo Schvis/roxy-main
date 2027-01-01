@@ -23,7 +23,7 @@ import { COPY_BUTTON_RESERVE, COPY_BUTTON_SIZE, type Builder } from './builder'
 import type { ViewState } from './scene'
 import type { IconName } from './icons'
 import { FONT_SIZE, SIZE, SPACE } from './metrics'
-import { font } from './text'
+import { font, wrapSpans, type TextMetrics } from './text'
 import { alpha } from './theme'
 import { layoutPlainText } from './prose'
 import { layoutDiffViewer } from '../components/diff/layout'
@@ -181,7 +181,7 @@ export function layoutToolCard(
     } else if (showNested) {
       cursor += layoutNestedBody(builder, input, body, x + 1, cursor, contentWidth)
     } else {
-      cursor += layoutOutputBody(builder, body, part.state, x + 1, cursor, contentWidth)
+      cursor += layoutOutputBody(builder, input, body, x + 1, cursor, contentWidth)
     }
   }
 
@@ -653,13 +653,14 @@ function layoutNestedBody(
 /** Plain output — everything without a richer view. */
 function layoutOutputBody(
   builder: Builder,
+  { part, id, view }: ToolCardInput,
   body: string,
-  state: 'running' | 'done' | 'error',
   x: number,
   y: number,
   width: number
 ): number {
   const palette = builder.palette
+  const { state } = part
   const text = body || builder.t(state === 'running' ? 'transcript.running' : 'transcript.noOutput')
   const codeFont = font(FONT_SIZE.small, 400, 'mono')
   const lineHeight = builder.metrics.lineHeight(codeFont)
@@ -673,21 +674,58 @@ function layoutOutputBody(
   // button, so no line ever runs underneath it.
   const copyable = Boolean(body)
   const textWidth = width - SPACE.bodyPadX * 2 - (copyable ? COPY_BUTTON_RESERVE : 0)
-  const measured = wrapMeasure(builder, text, codeFont, textWidth)
-  const height = Math.min(SIZE.outputMax, measured * lineHeight + SPACE.bodyPadY * 2)
+  const color = palette.textMuted
+  let cached = outputLayouts.get(part)
+  if (
+    !cached ||
+    cached.metrics !== builder.metrics ||
+    cached.text !== text ||
+    cached.width !== textWidth ||
+    cached.color !== color
+  ) {
+    cached = {
+      metrics: builder.metrics,
+      text,
+      width: textWidth,
+      color,
+      layout: wrapSpans([{ text, font: codeFont, color, offset: 0 }], textWidth, builder.metrics)
+    }
+    outputLayouts.set(part, cached)
+  }
+  const { lines, height: textHeight } = cached.layout
+  const contentHeight = textHeight + SPACE.bodyPadY * 2
+  const height = Math.min(SIZE.outputMax, contentHeight)
+  const maxScroll = contentHeight - height
+  const scrollTop = Math.max(0, Math.min(view.scroll.get(id)?.top ?? 0, maxScroll))
+  if (scrollTop) view.scroll.set(id, { left: 0, top: scrollTop })
+  else view.scroll.delete(id)
+
+  if (maxScroll > 0) {
+    builder.scrollRegion({
+      id,
+      x,
+      y: top,
+      w: width,
+      h: height,
+      contentWidth: width,
+      contentHeight,
+      left: 0,
+      top: scrollTop
+    })
+  }
   builder.rect(x, top, width, height, 0, palette.surface)
+  const textX = x + SPACE.bodyPadX
+  const textY = top + SPACE.bodyPadY - scrollTop
+  const first = Math.max(0, Math.floor((scrollTop - SPACE.bodyPadY) / lineHeight))
+  const last = Math.ceil((scrollTop + height - SPACE.bodyPadY) / lineHeight)
   builder.clipped(x, top, width, height, 0, () => {
-    builder.paragraph(
-      [{ text, font: codeFont, color: palette.textMuted, offset: 0 }],
-      x + SPACE.bodyPadX,
-      top + SPACE.bodyPadY,
-      textWidth
-    )
+    builder.lines(textX, textY, lines.slice(first, last), false)
+    builder.registerLines(lines, textX, textY)
   })
   if (copyable) {
     const size = Math.min(COPY_BUTTON_SIZE, height - 8)
     builder.copyButton(
-      x + width - 6,
+      x + width - (maxScroll > 0 ? 12 : 6),
       top + Math.max(4, Math.min(6, (height - size) / 2)),
       body,
       builder.t('transcript.copyOutput'),
@@ -696,28 +734,31 @@ function layoutOutputBody(
       top + height
     )
   }
+  if (maxScroll > 0) {
+    const thumb = Math.max(24, (height * height) / contentHeight)
+    builder.rect(
+      x + width - 7,
+      top + (scrollTop / maxScroll) * (height - thumb),
+      4,
+      thumb,
+      2,
+      palette.textSubtle
+    )
+  }
   if (state === 'running') builder.animate()
   return 1 + height
 }
 
-/** Line count a string will wrap to, without emitting anything. */
-function wrapMeasure(
-  builder: Builder,
-  text: string,
-  f: ReturnType<typeof font>,
-  width: number
-): number {
-  const advance = builder.metrics.advance(f)
-  const perLine = Math.max(1, Math.floor(width / advance))
-  let count = 0
-  for (const line of text.split('\n')) {
-    count += Math.max(1, Math.ceil(line.length / perLine))
-    // A single enormous line (a minified bundle in an error) must not be allowed
-    // to claim thousands of rows; the pane caps out long before this matters.
-    if (count > 400) return 400
+const outputLayouts = new WeakMap<
+  ToolCardInput['part'],
+  {
+    metrics: TextMetrics
+    text: string
+    width: number
+    color: string
+    layout: ReturnType<typeof wrapSpans>
   }
-  return count
-}
+>()
 
 /** An inline image — a browser screenshot, or an image a tool returned. */
 function layoutImageBody(

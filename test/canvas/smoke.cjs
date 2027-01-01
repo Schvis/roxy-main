@@ -1341,6 +1341,63 @@ async function terminalCards() {
     )
   )
 
+  await activate(`r.action.type==='toggle' && r.action.id==='terminal-session/5'`)
+  check(
+    'short MCP output stays compact without a scrollbar',
+    await probe(`
+      const b=scene.blocks.find(b=>b.id==='terminal-session');
+      return !b.scrollRegions.some(r=>r.id==='terminal-session/5') &&
+        b.selectable.some(l=>l.text==='MCP status is ready' && l.clip.h<50);
+    `)
+  )
+  await activate(`r.action.type==='toggle' && r.action.id==='terminal-session/4'`)
+  const mcp = `scene.blocks.flatMap(b=>b.scrollRegions).find(r=>r.id==='terminal-session/4')`
+  check(
+    'long MCP output shows a vertical scrollbar',
+    await probe(`
+      const r=${mcp};
+      return r?.h===288 && r.contentHeight>r.h && r.contentWidth===r.w &&
+        scene.blocks.find(b=>b.id==='terminal-session').nodes.some(n=>
+          n.kind==='rect' && n.x===r.x+r.w-7 && n.y===r.y && n.w===4 && n.h<r.h);
+    `)
+  )
+  const mcpThumb = await probe(`
+    const r=${mcp}; const b=el.getBoundingClientRect();
+    return {x:b.x+r.x+r.w-5, top:b.y+r.y-el.scrollTop+4, bottom:b.y+r.y-el.scrollTop+r.h-4,
+      bodyX:b.x+r.x+40, outerTop:el.scrollTop};
+  `)
+  await win.webContents.debugger.sendCommand('Input.dispatchMouseEvent', {
+    type: 'mouseWheel',
+    x: mcpThumb.bodyX,
+    y: mcpThumb.top + 80,
+    deltaX: 0,
+    deltaY: 250
+  })
+  await wait(150)
+  check(
+    'wheel scrolls MCP output without moving the transcript',
+    await probe(`return (${mcp}).top>0 && el.scrollTop===${mcpThumb.outerTop}`)
+  )
+  await key('Home')
+  await mouse('mouseDown', mcpThumb.x, mcpThumb.top)
+  await mouse('mouseMove', mcpThumb.x, mcpThumb.bottom)
+  await mouse('mouseUp', mcpThumb.x, mcpThumb.bottom)
+  check(
+    'dragging the MCP scrollbar reaches the final row beyond the old measurement cap',
+    await probe(`
+      const r=${mcp};
+      const row=scene.blocks.flatMap(b=>b.selectable).find(l=>l.text==='MCP result row 419');
+      return r.top===r.contentHeight-r.h && row.y>=r.y && row.y+row.height<=r.y+r.h;
+    `)
+  )
+  await key('Home')
+  check('keyboard scroll returns MCP output to the start', await probe(`return (${mcp}).top===0`))
+  await activate(`r.action.type==='copy' && r.action.text.startsWith('MCP result row 0')`)
+  check(
+    'copying MCP output includes the full result',
+    await evaluate(`window.__canvasTest.copied.at(-1).endsWith('MCP result row 419')`)
+  )
+
   await activate(`r.action.type==='toggle' && r.action.id==='terminal-session/3'`)
   await activate(`r.action.type==='toggle' && r.action.id==='terminal-session/3/0'`)
   check(
