@@ -1569,6 +1569,26 @@ check('bot replies use a full-size Facehash and username in both transcript layo
       assert.ok(!nodes.includes('"name":"user"'), 'bot-authored prompts are not human')
     }
   }
+  for (const messages of [[own], [fromAnotherSession], [...longMessages, fromAnotherSession]]) {
+    const cache = new BlockCache()
+    const input = {
+      ...longInput(messages),
+      botUsername: 'helper',
+      botAvatar: (name: string) => `data:image/svg+xml,${name}`
+    }
+    const avatar1 = 'data:image/png;base64,one'
+    const avatar2 = 'data:image/png;base64,two'
+    const renderAvatar = (avatar: string | null): string =>
+      JSON.stringify(
+        layoutTranscript({ ...input, bots: [{ ...bot, avatar }] }, cache).blocks.at(-1)!.nodes
+      )
+    assert.ok(renderAvatar(null).includes('data:image/svg+xml,helper'))
+    assert.ok(renderAvatar(avatar1).includes(avatar1))
+    const updated = renderAvatar(avatar2)
+    assert.ok(updated.includes(avatar2) && !updated.includes(avatar1))
+    const removed = renderAvatar(null)
+    assert.ok(removed.includes('data:image/svg+xml,helper') && !removed.includes(avatar2))
+  }
   // An ordinary user turn is still the user's, with no bot name attached.
   const typedHere = {
     ...fromAnotherSession,

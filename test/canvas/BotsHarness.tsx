@@ -102,8 +102,9 @@ Object.assign(window.roxy, {
       return bot
     },
     update: async (id: string, patch: Partial<Bot>) => {
-      const bot = bots.find((bot) => bot.id === id)!
-      Object.assign(bot, patch)
+      const index = bots.findIndex((bot) => bot.id === id)
+      const bot = { ...bots[index], ...patch }
+      bots[index] = bot
       const chat = chats.find((chat) => chat.id === bot.chatId)
       if (chat && patch.username) chat.title = patch.username
       notify()

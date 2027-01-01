@@ -237,6 +237,7 @@
     "verify": "Run checks"
   },
   "bots": {
+    "profilePicture": "Profile picture",
     "addSchedule": "शेड्यूल जोड़ें",
     "addTime": "समय जोड़ें",
     "atTimes_one": "{{count}} निर्धारित समय",

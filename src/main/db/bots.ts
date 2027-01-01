@@ -1,9 +1,17 @@
 import { randomUUID } from 'node:crypto'
-import { botUsername, nextBotRun, type Bot, type BotJob, type BotJobInput } from '../../shared/bots'
+import { nativeImage } from 'electron'
+import {
+  botUsername,
+  nextBotRun,
+  type Bot,
+  type BotJob,
+  type BotJobInput,
+  type BotPatch
+} from '../../shared/bots'
 import { getDb } from './database'
 import * as repo from './repo'
 
-const BOT_COLUMNS = 'id, username, instructions, chat_id AS chatId, created_at AS createdAt'
+const BOT_COLUMNS = 'id, username, instructions, avatar, chat_id AS chatId, created_at AS createdAt'
 const JOB_COLUMNS = `id, bot_id AS botId, name, prompt, schedule, enabled,
   next_run_at AS nextRunAt, last_run_at AS lastRunAt, remaining_runs AS remainingRuns, created_at AS createdAt`
 
@@ -93,6 +101,7 @@ export function createBot(username = '', instructions = ''): Bot {
       id: randomUUID(),
       username,
       instructions,
+      avatar: null,
       chatId: chat.id,
       createdAt: Date.now()
     }
@@ -105,7 +114,33 @@ export function createBot(username = '', instructions = ''): Bot {
   })()
 }
 
-export function updateBot(id: string, patch: { username?: string; instructions?: string }): Bot {
+function validateAvatar(avatar: string): void {
+  if (
+    typeof avatar !== 'string' ||
+    avatar.length > 400_000 ||
+    !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(avatar)
+  )
+    throw new Error('Invalid profile image')
+  const encoded = avatar.slice('data:image/png;base64,'.length)
+  const png = Buffer.from(encoded, 'base64')
+  if (
+    png.toString('base64') !== encoded ||
+    png.length < 33 ||
+    png.toString('hex', 0, 16) !== '89504e470d0a1a0a0000000d49484452'
+  )
+    throw new Error('Invalid profile image')
+  // Bound the declared dimensions before asking Electron to decode the PNG.
+  const size = png.readUInt32BE(16)
+  if (
+    size < 1 ||
+    size > 256 ||
+    png.readUInt32BE(20) !== size ||
+    nativeImage.createFromBuffer(png).isEmpty()
+  )
+    throw new Error('Invalid profile image')
+}
+
+export function updateBot(id: string, patch: BotPatch): Bot {
   const bot = getBot(id)
   if (!bot) throw new Error('Bot not found')
   const username = patch.username === undefined ? bot.username : botUsername(patch.username)
@@ -113,10 +148,12 @@ export function updateBot(id: string, patch: { username?: string; instructions?:
   if (other && other.id !== bot.id) throw new Error('That bot username is already taken')
   if (patch.instructions !== undefined && typeof patch.instructions !== 'string')
     throw new Error('Instructions must be text')
+  if (patch.avatar != null) validateAvatar(patch.avatar)
+  const avatar = patch.avatar === undefined ? (bot.avatar ?? null) : patch.avatar
   return getDb().transaction(() => {
     getDb()
-      .prepare('UPDATE bots SET username = ?, instructions = ? WHERE id = ?')
-      .run(username, patch.instructions ?? bot.instructions, bot.id)
+      .prepare('UPDATE bots SET username = ?, instructions = ?, avatar = ? WHERE id = ?')
+      .run(username, patch.instructions ?? bot.instructions, avatar, bot.id)
     if (username !== bot.username) repo.renameChat(bot.chatId, username)
     return getBot(bot.id)!
   })()

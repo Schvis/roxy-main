@@ -8,6 +8,7 @@ import { useRoxyStore } from '../lib/store'
 import { BotAvatar } from './BotAvatar'
 import { BotInferenceFields } from './InferenceControls'
 import { ModelPicker } from './ModelPicker'
+import { ProfileImageCropper } from './ProfileImageCropper'
 import { Button, Input, Textarea } from './ui'
 
 const fieldClass = 'flex flex-col gap-1.5 text-xs text-text-muted'
@@ -31,6 +32,10 @@ export function BotSettingsPane({
   const removeBot = useRoxyStore((s) => s.removeBot)
   const [username, setUsername] = useState(bot.username)
   const [instructions, setInstructions] = useState(bot.instructions)
+  const [avatar, setAvatar] = useState(bot.avatar ?? null)
+  const [imageFile, setImageFile] = useState<File | null>(null)
+  const [imageError, setImageError] = useState(false)
+  const imageInput = useRef<HTMLInputElement>(null)
   /**
    * Follow the bot when IT changes, unless there is an unsaved edit here.
    *
@@ -45,6 +50,7 @@ export function BotSettingsPane({
     seen.current = bot
     if (username === previous.username) setUsername(bot.username)
     if (instructions === previous.instructions) setInstructions(bot.instructions)
+    if (avatar === (previous.avatar ?? null)) setAvatar(bot.avatar ?? null)
   }
   const [jobs, setJobs] = useState<BotJob[]>([])
   const [loading, setLoading] = useState(true)
@@ -62,9 +68,11 @@ export function BotSettingsPane({
   const paneRef = useRef<HTMLElement>(null)
   const deleteSection = useRef<HTMLDivElement>(null)
   const [editingJob, setEditingJob] = useState<BotJob | 'new' | null>(null)
-  const dirty = username !== bot.username || instructions !== bot.instructions
+  const avatarChanged = avatar !== (bot.avatar ?? null)
+  const dirty = username !== bot.username || instructions !== bot.instructions || avatarChanged
   const requestClose = (): void => {
     if (busy || confirmAction) return
+    if (imageFile) return setImageFile(null)
     if (dirty) setConfirmAction('close')
     else onClose()
   }
@@ -159,7 +167,7 @@ export function BotSettingsPane({
     >
       <div className="titlebar flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
         <div className="flex items-center gap-2">
-          <BotAvatar username={bot.username} size={24} />
+          <BotAvatar username={bot.username} avatar={bot.avatar} size={24} />
           <h2 className="text-sm font-medium">{t('bots.settings')}</h2>
         </div>
         <Button variant="ghost" size="sm" onClick={requestClose} title={t('bots.close')}>
@@ -173,14 +181,18 @@ export function BotSettingsPane({
           className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault()
-            if (busy) return
+            if (busy || imageFile) return
             if (!confirmAction) {
               setError('')
               setConfirmAction('save')
               return
             }
             const closing = confirmAction === 'close'
-            const submitted = { username, instructions }
+            const submitted = {
+              ...(username !== bot.username ? { username } : {}),
+              ...(instructions !== bot.instructions ? { instructions } : {}),
+              ...(avatarChanged ? { avatar } : {})
+            }
             void run(async () => {
               await api.bots.update(bot.id, submitted)
               await refreshBots()
@@ -222,6 +234,71 @@ export function BotSettingsPane({
               placeholder={t('bots.instructionsHint')}
             />
           </label>
+          <div className={fieldClass} role="group" aria-label={t('bots.profilePicture')}>
+            <span>{t('bots.profilePicture')}</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <BotAvatar username={username} avatar={avatar} size={40} />
+              <Button
+                type="button"
+                size="sm"
+                disabled={busy || !!imageFile}
+                onClick={() => imageInput.current?.click()}
+              >
+                {t('settings.profile.chooseImage')}
+              </Button>
+              <input
+                ref={imageInput}
+                hidden
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (!file) return
+                  const valid =
+                    ['image/png', 'image/jpeg', 'image/webp'].includes(file.type) &&
+                    file.size <= 5_000_000
+                  setImageError(!valid)
+                  if (valid) setImageFile(file)
+                }}
+              />
+              {avatar && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy || !!imageFile}
+                  onClick={() => {
+                    setAvatar(null)
+                    setSaved(false)
+                    setImageError(false)
+                  }}
+                >
+                  {t('settings.profile.removeImage')}
+                </Button>
+              )}
+            </div>
+            {imageError && (
+              <p role="alert" className="text-danger">
+                {t('settings.profile.invalidImage')}
+              </p>
+            )}
+            {imageFile && (
+              <ProfileImageCropper
+                file={imageFile}
+                onCancel={() => setImageFile(null)}
+                onError={() => {
+                  setImageFile(null)
+                  setImageError(true)
+                }}
+                onApply={(dataUrl) => {
+                  setAvatar(dataUrl)
+                  setSaved(false)
+                  setImageFile(null)
+                }}
+              />
+            )}
+          </div>
         </form>
         <BotInferenceFields
           modelPicker={<ModelPicker side="bottom" width={420} outsideRef={paneRef} />}
@@ -417,7 +494,7 @@ export function BotSettingsPane({
               size="sm"
               type="button"
               form="bot-profile-form"
-              disabled={busy || username.toLowerCase() === 'roxy'}
+              disabled={busy || !!imageFile || username.toLowerCase() === 'roxy'}
               onClick={() => {
                 if (!formRef.current?.reportValidity()) return
                 setError('')

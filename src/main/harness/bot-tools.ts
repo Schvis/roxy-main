@@ -1,7 +1,7 @@
 import { closeCheatSession } from '../services/cheat'
 import { closeEngineeringSession } from '../services/engineering-runtime'
 import type { ToolResult } from '../../shared/types'
-import { HOST_USERNAME, type BotJobInput } from '../../shared/bots'
+import { HOST_USERNAME, type Bot, type BotJobInput } from '../../shared/bots'
 import type { ToolContext } from './tools'
 import * as bots from '../db/bots'
 import * as repo from '../db/repo'
@@ -22,6 +22,13 @@ import { removeWorktreeForChat } from '../services/worktree'
 import { attachmentSafeJson, resolveImageRefs } from '../services/attachments'
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')
+const botProfile = ({
+  id,
+  username,
+  instructions,
+  chatId,
+  createdAt
+}: Bot): Omit<Bot, 'avatar'> => ({ id, username, instructions, chatId, createdAt })
 
 export async function runBotTool(
   name: string,
@@ -65,26 +72,28 @@ export async function runBotTool(
       }))
       break
     case 'bot_manage': {
-      if (action === 'list') result = bots.listBots()
+      if (action === 'list') result = bots.listBots().map(botProfile)
       else if (action === 'read') {
         const bot = id ? bots.getBot(id) : self
         if (!bot) throw new Error('Bot not found')
         result = {
-          ...bot,
+          ...botProfile(bot),
           messages: repo.listMessages(bot.chatId).slice(-50),
           activity: bots.botActivity(bot),
           jobs: bots.listJobs(bot.id)
         }
       } else if (action === 'create')
-        result = bots.createBot(text(input.username), text(input.instructions))
+        result = botProfile(bots.createBot(text(input.username), text(input.instructions)))
       else if (action === 'update')
         // Configuring yourself is the common case, and the one a fresh bot has to
         // get right on its first message: with no id it updates ITSELF instead of
         // picking a bot out of the roster.
-        result = bots.updateBot(id || self?.id || '', {
-          ...(input.username !== undefined ? { username: text(input.username) } : {}),
-          ...(input.instructions !== undefined ? { instructions: text(input.instructions) } : {})
-        })
+        result = botProfile(
+          bots.updateBot(id || self?.id || '', {
+            ...(input.username !== undefined ? { username: text(input.username) } : {}),
+            ...(input.instructions !== undefined ? { instructions: text(input.instructions) } : {})
+          })
+        )
       else if (action === 'delete') {
         const bot = bots.getBot(id)
         if (!bot) throw new Error('Bot not found')

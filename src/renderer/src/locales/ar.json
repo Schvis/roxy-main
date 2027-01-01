@@ -237,6 +237,7 @@
     "verify": "Run checks"
   },
   "bots": {
+    "profilePicture": "Profile picture",
     "addSchedule": "إضافة جدول",
     "addTime": "إضافة وقت",
     "atTimes_one": "وقت مجدول واحد {{count}}",

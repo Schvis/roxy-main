@@ -9,9 +9,13 @@ export interface Bot {
   id: string
   username: string
   instructions: string
+  avatar?: string | null
   chatId: string
   createdAt: number
 }
+
+/** An omitted avatar keeps the saved one; null removes it. */
+export type BotPatch = Partial<Pick<Bot, 'username' | 'instructions' | 'avatar'>>
 
 export interface BotJob {
   id: string

@@ -484,7 +484,7 @@ export function ChatView({
         >
           {activeBot ? (
             <div className="flex min-w-0 items-center gap-2">
-              <BotAvatar username={activeBot.username} size={28} />
+              <BotAvatar username={activeBot.username} avatar={activeBot.avatar} size={28} />
               <div className="min-w-0 truncate text-sm font-medium">@{activeBot.username}</div>
             </div>
           ) : (
@@ -666,7 +666,7 @@ export function ChatView({
               <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 text-center">
                 {activeBot ? (
                   <div className="flex flex-col items-center gap-4">
-                    <BotAvatar username={activeBot.username} size={56} />
+                    <BotAvatar username={activeBot.username} avatar={activeBot.avatar} size={56} />
                     <div className="flex max-w-xs flex-col gap-2">
                       <p className="text-sm font-medium text-text">
                         {t('bots.talkingTo', { username: activeBot.username })}

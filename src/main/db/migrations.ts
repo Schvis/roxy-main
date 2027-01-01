@@ -787,6 +787,12 @@ export const MIGRATIONS: Migration[] = [
   // ---- crash-safe checkpoints of in-flight assistant replies ----
   (db) => {
     db.exec(TURN_CHECKPOINTS_SQL)
+  },
+
+  // ---- local bot profile pictures ----
+  (db) => {
+    botSchema(db)
+    addColumnIfMissing(db, 'bots', 'avatar', 'TEXT')
   }
 ]
 
@@ -822,6 +828,7 @@ export function repairSchema(db: Database): void {
   // addColumnIfMissing calls below — some of them index columns that only those
   // calls introduce, so creating them up here would fail on an old database.
   addColumnIfMissing(db, 'bots', 'sort_order', 'INTEGER NOT NULL DEFAULT 0')
+  addColumnIfMissing(db, 'bots', 'avatar', 'TEXT')
   // Columns added by later migrations: CREATE TABLE IF NOT EXISTS won't add
   // them to a table that already exists.
   addColumnIfMissing(db, 'chats', 'worktree_path', 'TEXT')

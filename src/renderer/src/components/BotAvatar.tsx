@@ -6,11 +6,23 @@ const COLORS = ['#b5a1e8', '#e6ae96', '#94cbbb', '#9dbde4', '#d9c783']
 /** One identity across the sidebar, mentions, and canvas transcript. */
 export function BotAvatar({
   username,
+  avatar,
   size = 32
 }: {
   username: string
+  avatar?: string | null
   size?: number
 }): JSX.Element {
+  if (avatar)
+    return (
+      <img
+        src={avatar}
+        alt=""
+        draggable={false}
+        className="shrink-0 object-cover"
+        style={{ width: size, height: size, borderRadius: size / 4 }}
+      />
+    )
   return (
     <Facehash
       name={username}

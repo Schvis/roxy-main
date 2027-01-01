@@ -237,6 +237,7 @@
     "verify": "Run checks"
   },
   "bots": {
+    "profilePicture": "Profile picture",
     "addSchedule": "Добавить расписание",
     "addTime": "Добавить время",
     "atTimes_one": "{{count}} запланированное время",

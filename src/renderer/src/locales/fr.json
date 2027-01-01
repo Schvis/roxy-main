@@ -237,6 +237,7 @@
     "verify": "Run checks"
   },
   "bots": {
+    "profilePicture": "Profile picture",
     "addSchedule": "Ajouter une planification",
     "addTime": "Ajouter une heure",
     "atTimes_one": "{{count}} heure planifiée",

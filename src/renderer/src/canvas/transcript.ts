@@ -98,7 +98,8 @@ export function layoutTranscript(input: LayoutInput, cache: BlockCache): Scene {
       // reuse a block that rendered "replied" out of ignorance.
       input.queueLoaded === false ? 'q:loading' : 'q:loaded',
       [...(input.subagentIds ?? [])].join(',')
-    ].join('|')
+    ].join('|'),
+    input.bots
   )
   const { messages, streaming, width, theme, view } = input
   if (streaming === null) view.activityPhrase = undefined
@@ -203,13 +204,7 @@ function layoutMessage(
     y,
     width,
     username ?? (message.role === 'user' ? input.userProfileName : undefined),
-    message.role === 'user'
-      ? username
-        ? input.botAvatar?.(username)
-        : input.userProfileAvatar
-      : username && username !== HOST_USERNAME
-        ? input.botAvatar?.(username)
-        : undefined,
+    messageAvatar(input, message, username),
     message.role === 'user' && !username
   )
   let cursor = body.y
@@ -318,6 +313,21 @@ export function messageBotUsername(input: LayoutInput, message: Message): string
   // Unsigned assistants in a project chat are the host; in a bot chat they are
   // the chat's owner via input.botUsername.
   return signed ?? input.botUsername ?? HOST_USERNAME
+}
+
+export function messageAvatar(
+  input: LayoutInput,
+  message: Message,
+  username: string | undefined
+): string | undefined {
+  if (!username) return message.role === 'user' ? input.userProfileAvatar : undefined
+  if (username === HOST_USERNAME) return undefined
+  const bot = message.botId
+    ? input.bots?.find((bot) => bot.id === message.botId)
+    : message.role === 'assistant' && username === input.botUsername
+      ? input.bots?.find((bot) => bot.username === username)
+      : undefined
+  return bot?.avatar ?? input.botAvatar?.(username)
 }
 
 export function layoutMessageHeader(
@@ -883,11 +893,19 @@ function layoutThinking(
 export class BlockCache {
   readonly window = new TranscriptWindow()
   private identity: string | undefined
+  private bots: LayoutInput['bots']
 
   /** Identity invalidation must survive canvas remounts alongside retained measurements. */
-  setIdentity(identity: string): void {
-    if (this.identity !== undefined && this.identity !== identity) this.clear()
+  setIdentity(identity: string, bots: LayoutInput['bots']): void {
+    if (
+      this.identity !== undefined &&
+      (this.identity !== identity ||
+        (this.bots !== bots &&
+          bots?.some((bot, index) => bot.avatar !== this.bots?.[index]?.avatar)))
+    )
+      this.clear()
     this.identity = identity
+    this.bots = bots
   }
   private messages: Message[] | null = null
   private units = 0

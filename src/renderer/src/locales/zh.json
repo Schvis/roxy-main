@@ -237,6 +237,7 @@
     "verify": "Run checks"
   },
   "bots": {
+    "profilePicture": "Profile picture",
     "addSchedule": "添加日程",
     "addTime": "添加时间",
     "atTimes_one": "{{count}} 个预定时间",

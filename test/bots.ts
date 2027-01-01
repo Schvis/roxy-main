@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, nativeImage } from 'electron'
 import Database from 'better-sqlite3'
 import { registerIpc } from '../src/main/ipc'
 import { resolveSessionConfig } from '../src/shared/session-config'
@@ -203,6 +203,11 @@ async function main(): Promise<void> {
       }
     ).n,
     1
+  )
+  assert.deepEqual(
+    skippedDb.prepare('SELECT avatar FROM bots WHERE id = ?').get('skipped-loop'),
+    { avatar: null },
+    'migrated bots retain their generated avatars until a picture is chosen'
   )
   assert.equal(
     (
@@ -1022,6 +1027,45 @@ async function main(): Promise<void> {
         `window.roxy.bots.update(${JSON.stringify(viaBridge.id)}, { instructions: 'Updated through IPC' })`
       )
       assert.equal(bots.getBot(viaBridge.id)?.instructions, 'Updated through IPC')
+      assert.equal(viaBridge.avatar, null)
+      const avatar = nativeImage
+        .createFromBitmap(Buffer.alloc(4, 255), { width: 1, height: 1 })
+        .toDataURL()
+      const replacement = nativeImage
+        .createFromBitmap(Buffer.from([0, 0, 0, 255]), { width: 1, height: 1 })
+        .toDataURL()
+      const setAvatar = (value: string | null): Promise<{ avatar: string | null }> =>
+        win.webContents.executeJavaScript(
+          `window.roxy.bots.update(${JSON.stringify(viaBridge.id)}, { avatar: ${JSON.stringify(value)} })`
+        )
+      assert.equal((await setAvatar(avatar)).avatar, avatar)
+      assert.equal(
+        bots.updateBot(viaBridge.id, { instructions: 'Retain the avatar' }).avatar,
+        avatar
+      )
+      await assert.rejects(() => setAvatar('data:image/png;base64,AAAA'), /Invalid profile image/)
+      assert.throws(
+        () =>
+          bots.updateBot(viaBridge.id, { avatar: `data:image/png;base64,${'A'.repeat(400_000)}` }),
+        /Invalid profile image/
+      )
+      assert.equal(bots.getBot(viaBridge.id)?.avatar, avatar)
+      assert.equal((await setAvatar(replacement)).avatar, replacement)
+      const botRead = await runTool(
+        'bot_manage',
+        { action: 'read', id: viaBridge.id },
+        {
+          cwd: sessionCwd(viaBridge.chatId),
+          sessionId: viaBridge.chatId,
+          botId: viaBridge.id
+        }
+      )
+      assert.ok(botRead.ok, botRead.output)
+      assert.equal(Object.hasOwn(JSON.parse(botRead.output), 'avatar'), false)
+      closeDb()
+      assert.equal(bots.chatBot(viaBridge.chatId)?.avatar, replacement)
+      assert.equal((await setAvatar(null)).avatar, null)
+      assert.equal(bots.getBot(viaBridge.id)?.avatar, null)
       const bridgeJob = await win.webContents.executeJavaScript(
         `window.roxy.bots.saveJob(${JSON.stringify({
           botId: viaBridge.id,

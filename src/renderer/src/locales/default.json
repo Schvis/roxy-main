@@ -706,6 +706,7 @@
     "howItWorks": "Roxy includes <proxy>CLIProxyAPI v{{version}}</proxy> (checksum-verified during the build and validated before launch) and runs it on 127.0.0.1 while Roxy is open. It holds the login on this machine and exposes it to Roxy as a normal model endpoint. Your credentials never reach Roxy's servers, and the proxy is closed when you quit."
   },
   "bots": {
+    "profilePicture": "Profile picture",
     "reorder": "Drag to reorder bots. Use Shift + arrow keys or the context menu to move a bot.",
     "moveEarlier": "Move earlier",
     "moveLater": "Move later",

@@ -62,6 +62,53 @@ const key = async (keyCode, modifiers = []) => {
   win.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers })
   await wait()
 }
+const checkProfilePicture = async () => {
+  await click('button[title="Bot settings"]')
+  await evaluate(`
+    const canvas = document.createElement('canvas');
+    canvas.width = 12;
+    canvas.height = 8;
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#7b51d3';
+    context.fillRect(0, 0, 12, 8);
+    return new Promise(resolve => canvas.toBlob(blob => {
+      const input = document.querySelector('#bot-profile-form input[type=file]');
+      const data = new DataTransfer();
+      data.items.add(new File([blob], 'avatar.png', { type: 'image/png' }));
+      input.files = data.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      resolve();
+    }));
+  `)
+  await wait()
+  assert.ok(
+    await evaluate(`return document.querySelector('button[form="bot-profile-form"]').disabled`)
+  )
+  await buttonText('Use picture')
+  const pictureSelector = 'img[src^="data:image/png;base64,"]'
+  const draftPicture = `#bot-profile-form ${pictureSelector}`
+  const sidebarPicture = `button[title="@bot"] ${pictureSelector}`
+  const headerPicture = `header ${pictureSelector}`
+  const hasPicture = (selector) =>
+    evaluate(`return !!document.querySelector(${JSON.stringify(selector)})`)
+  assert.ok(await hasPicture(draftPicture), 'the crop is previewed before saving')
+  assert.ok(!(await hasPicture(sidebarPicture)), 'a draft does not update the sidebar')
+  await click('button[form="bot-profile-form"]')
+  await buttonText('Save changes')
+  assert.ok(await hasPicture(sidebarPicture), 'saving updates the sidebar')
+  assert.ok(await hasPicture(headerPicture), 'saving updates the chat header')
+  await buttonText('Remove picture')
+  await click('#bot-settings-pane button[title="Close"]')
+  await buttonText('Discard and close')
+  assert.ok(await hasPicture(sidebarPicture), 'discarding the removal keeps the saved picture')
+  await click('button[title="Bot settings"]')
+  assert.ok(await hasPicture(draftPicture), 'reopening settings shows the saved picture')
+  await buttonText('Remove picture')
+  await click('button[form="bot-profile-form"]')
+  await buttonText('Save changes')
+  assert.ok(!(await hasPicture(sidebarPicture)), 'saving removal restores the generated avatar')
+  await click('#bot-settings-pane button[title="Close"]')
+}
 async function run() {
   win = new BrowserWindow({
     width: 1280,
@@ -143,6 +190,12 @@ async function run() {
     await evaluate(`return document.activeElement === document.querySelector('textarea')`),
     'the composer is focused, ready for the first instruction'
   )
+  await checkProfilePicture()
+  if (process.env.BOTS_AVATAR_TEST_ONLY) {
+    assert.ok(!errors.length, errors.join('\n'))
+    console.log('BOT PROFILE PICTURE UI OK')
+    return
+  }
   // Bot composer edits standing chat inference config without opening settings.
   assert.ok(
     await evaluate(`return !!document.querySelector('button[aria-label="Model: Reasoning"]')`)

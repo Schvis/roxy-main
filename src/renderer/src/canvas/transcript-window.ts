@@ -4,6 +4,7 @@ import type { Block, Scene } from './scene'
 import { FONT_SIZE, SPACE } from './metrics'
 import {
   layoutMessageHeader,
+  messageAvatar,
   messageBotUsername,
   layoutParts,
   layoutUserBody,
@@ -305,13 +306,7 @@ export class TranscriptWindow {
               0,
               width,
               username ?? (message.role === 'user' ? input.userProfileName : undefined),
-              message.role === 'user'
-                ? username
-                  ? input.botAvatar?.(username)
-                  : input.userProfileAvatar
-                : username
-                  ? input.botAvatar?.(username)
-                  : undefined,
+              messageAvatar(input, message, username),
               message.role === 'user' && !username
             ).y
           } else if (item.kind === 'user')

@@ -237,6 +237,7 @@
     "verify": "Run checks"
   },
   "bots": {
+    "profilePicture": "Profile picture",
     "addSchedule": "スケジュールを追加",
     "addTime": "時間を追加",
     "atTimes_one": "{{count}}回のスケジュールされた時間",

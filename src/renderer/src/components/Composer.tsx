@@ -311,7 +311,7 @@ export function Composer({
     setContextPickerOpen(true)
   }
   const bots = useRoxyStore((s) => s.bots)
-  const recipients = [{ id: HOST_USERNAME, username: HOST_USERNAME }, ...bots]
+  const recipients = [{ id: HOST_USERNAME, username: HOST_USERNAME, avatar: null }, ...bots]
   const [caret, setCaret] = useState(0)
   const [mentionIndex, setMentionIndex] = useState(0)
   const [mentionDismissed, setMentionDismissed] = useState(false)
@@ -749,7 +749,7 @@ export function Composer({
                 {bot.username === HOST_USERNAME ? (
                   <img src={roxy} alt="" aria-hidden className="h-6 w-6 shrink-0 object-cover" />
                 ) : (
-                  <BotAvatar username={bot.username} size={24} />
+                  <BotAvatar username={bot.username} avatar={bot.avatar} size={24} />
                 )}
                 <span className="truncate">@{bot.username}</span>
               </button>

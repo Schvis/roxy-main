@@ -241,7 +241,7 @@ import { applyWindowChromeAll } from '../services/window-chrome'
 import { runSessionTurn } from '../services/session-turn'
 import * as bots from '../db/bots'
 import { getDb } from '../db/database'
-import type { BotJobInput } from '../../shared/bots'
+import type { BotJobInput, BotPatch } from '../../shared/bots'
 import {
   automationSnapshot,
   deliveryQueue,
@@ -1709,14 +1709,11 @@ export function registerIpc(): void {
     notifyBots()
     return bot
   })
-  ipcMain.handle(
-    CHANNELS.botsUpdate,
-    (_e, id: string, patch: { username?: string; instructions?: string }) => {
-      const bot = bots.updateBot(id, patch)
-      notifyBots()
-      return bot
-    }
-  )
+  ipcMain.handle(CHANNELS.botsUpdate, (_e, id: string, patch: BotPatch) => {
+    const bot = bots.updateBot(id, patch)
+    notifyBots()
+    return bot
+  })
   ipcMain.handle(CHANNELS.botsRemove, (_e, id: string) => {
     const bot = bots.getBot(id)
     if (bot && sessionBusy(bot.chatId)) throw new Error('Stop the bot before deleting it')

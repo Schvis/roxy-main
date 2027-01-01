@@ -200,7 +200,7 @@ export function BotsSection({ rail = false }: { rail?: boolean }): JSX.Element {
                     : 'before:pointer-events-none before:absolute before:inset-y-0 before:-start-1 before:w-0.5 before:bg-accent')
             )}
           >
-            <BotAvatar username={bot.username} />
+            <BotAvatar username={bot.username} avatar={bot.avatar} />
             {running[bot.chatId] && (
               <span className="absolute bottom-0 right-0 h-2 w-2 rounded-full bg-success ring-2 ring-surface" />
             )}

@@ -237,6 +237,7 @@
     "verify": "Run checks"
   },
   "bots": {
+    "profilePicture": "Profile picture",
     "addSchedule": "Adicionar agendamento",
     "addTime": "Adicionar horário",
     "atTimes_one": "{{count}} horário agendado",

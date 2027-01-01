@@ -36,7 +36,7 @@ import type {
   WallpaperSubmitRequest,
   WallpaperResult
 } from './wallpapers'
-import type { Bot, BotJob, BotJobInput } from './bots'
+import type { Bot, BotJob, BotJobInput, BotPatch } from './bots'
 import type { MotionPreference } from './motion'
 import type {
   AddMessageInput,
@@ -1197,7 +1197,7 @@ export interface RoxyApi {
     reorder(ids: string[]): Promise<void>
     /** Omit the username to get a free one: a bot can be named in chat later. */
     create(username?: string): Promise<Bot>
-    update(id: string, patch: { username?: string; instructions?: string }): Promise<Bot>
+    update(id: string, patch: BotPatch): Promise<Bot>
     remove(id: string): Promise<void>
     jobs(botId: string): Promise<BotJob[]>
     saveJob(input: BotJobInput, id?: string): Promise<BotJob>
